@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { normalizeProjectPath } from '../../../../../core/src/normalizeProjectPath.js';
-import type { AgentEvent, HookProvider } from '../../../../../core/src/provider.js';
+import type { AgentEvent, HookProvider, LaunchBrief } from '../../../../../core/src/provider.js';
 import {
   BASH_COMMAND_DISPLAY_MAX_LENGTH,
   TASK_DESCRIPTION_DISPLAY_MAX_LENGTH,
@@ -125,11 +125,19 @@ function sessionDirOf(workspacePath: string): string {
 function buildLaunchCommand(
   sessionId: string,
   cwd: string,
-  opts?: { bypassPermissions?: boolean; resume?: boolean },
+  opts?: { bypassPermissions?: boolean; resume?: boolean; brief?: LaunchBrief; prompt?: string },
 ): { command: string; args: string[]; env?: Record<string, string> } {
   // A resumed session keeps its id and appends to its old transcript.
   const args = [opts?.resume ? '--resume' : '--session-id', sessionId];
   if (opts?.bypassPermissions) args.push('--dangerously-skip-permissions');
+  // The first prompt is the one positional argument: before --allowedTools, whose list
+  // would otherwise take it for one more tool.
+  if (opts?.prompt) args.push(opts.prompt);
+  if (opts?.brief) {
+    args.push('--append-system-prompt', opts.brief.instructions);
+    const allowed = (opts.brief.allowedCommands ?? []).map((command) => `Bash(${command}:*)`);
+    if (allowed.length > 0) args.push('--allowedTools', ...allowed);
+  }
   return { command: 'claude', args, env: { PWD: cwd } };
 }
 

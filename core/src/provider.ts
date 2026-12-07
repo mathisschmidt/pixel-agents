@@ -119,6 +119,17 @@ export interface UsageBridge {
   normalizeContext(raw: unknown): ReportedContext | null;
 }
 
+/**
+ * What an agent launched for a purpose is told and allowed: the task board's writer is one.
+ * A provider that cannot pass instructions to its CLI ignores the brief.
+ */
+export interface LaunchBrief {
+  /** Appended to the CLI's own system prompt. */
+  instructions: string;
+  /** Shell command prefixes the agent may run without asking. */
+  allowedCommands?: string[];
+}
+
 // ── Hook-based Provider (CLIs with hooks APIs) ────────────────
 
 export interface HookProvider {
@@ -194,7 +205,13 @@ export interface HookProvider {
   buildLaunchCommand?(
     sessionId: string,
     cwd: string,
-    opts?: { bypassPermissions?: boolean; resume?: boolean },
+    opts?: {
+      bypassPermissions?: boolean;
+      resume?: boolean;
+      brief?: LaunchBrief;
+      /** The prompt the new session starts on (the task board hands a task this way). */
+      prompt?: string;
+    },
   ): {
     command: string;
     args: string[];

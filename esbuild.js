@@ -54,6 +54,19 @@ function buildHooks() {
     outdir: path.join(__dirname, 'dist', 'hooks'),
     banner: { js: '#!/usr/bin/env node' },
   });
+  // The task board's task command, run by the task writer (any provider). Built on its
+  // own: entries from two folders would land in sub-folders of dist/hooks/.
+  require('esbuild').buildSync({
+    entryPoints: [
+      path.join(__dirname, 'server', 'src', 'taskBoard', 'scripts', 'pixel-agents-task.ts'),
+    ],
+    bundle: true,
+    platform: 'node',
+    target: 'node18',
+    format: 'cjs',
+    outfile: path.join(__dirname, 'dist', 'hooks', 'pixel-agents-task.js'),
+    banner: { js: '#!/usr/bin/env node' },
+  });
   console.log('✓ Built hooks/ → dist/hooks/');
 }
 

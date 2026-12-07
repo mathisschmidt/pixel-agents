@@ -754,6 +754,10 @@
   padding: 1px 4px;
   text-align: center;
 }
+.chv-card input.chv-card-role {
+  font-size: 13px;
+  color: var(--color-text-muted-solid);
+}
 .chv-card-x {
   position: absolute;
   top: 2px;

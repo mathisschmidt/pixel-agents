@@ -51,6 +51,7 @@ import { overlayProjection } from './office/projection.js';
 import { getPetCount } from './office/sprites/petSpriteData.js';
 import { EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
 import { isBrowserRuntime, isE2E } from './runtime.js';
+import { TaskBoardModal } from './taskBoard/TaskBoardModal.js';
 import { installTestHooks } from './testHooks.js';
 import { transport } from './transport/index.js';
 import { UsageBars } from './usage/UsageBars.js';
@@ -151,6 +152,8 @@ function App() {
   // The phone menu (recent conversations + Settings).
   const menu = useMobileMenu();
   const [isCharactersOpen, setIsCharactersOpen] = useState(false);
+  // The task board, opened by pressing a task board in the office.
+  const [isTaskBoardOpen, setIsTaskBoardOpen] = useState(false);
   const openCharacters = useCallback(() => {
     setIsSettingsOpen(false);
     setIsCharactersOpen(true);
@@ -544,6 +547,7 @@ function App() {
       <OfficeCanvas
         officeState={officeState}
         onClick={handleClick}
+        onOpenTaskBoard={() => setIsTaskBoardOpen(true)}
         isEditMode={editor.isEditMode}
         editorState={editorState}
         onEditorTileAction={editor.handleEditorTileAction}
@@ -967,6 +971,28 @@ function App() {
       {isCharactersOpen && !officeReadOnly && (
         <CharactersView phone={isMobile} onClose={closeCharacters} />
       )}
+
+      <TaskBoardModal
+        isOpen={isTaskBoardOpen}
+        onClose={() => setIsTaskBoardOpen(false)}
+        readOnly={officeReadOnly}
+        canLaunchWriter={terminalAvailable && !officeReadOnly}
+        onLaunchWriter={() => {
+          // Like any launch: the writer's terminal opens once the server announces it.
+          setIsTaskBoardOpen(false);
+          terminalDrawer.expectLaunch();
+          transport.send({ type: 'launchTaskWriter' });
+        }}
+        agentOf={(agentId) => {
+          const ch = officeState.characters.get(agentId);
+          if (!ch) return undefined;
+          return {
+            palette: ch.palette,
+            repeat: ch.repeat,
+            label: ch.agentName ?? ch.directoryName ?? `Agent ${agentId}`,
+          };
+        }}
+      />
 
       <SettingsModal
         isOpen={isSettingsOpen}

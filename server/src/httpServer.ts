@@ -16,12 +16,15 @@ import { handleClientMessage } from './clientMessageHandler.js';
 import {
   HOOK_API_PREFIX,
   MAX_HOOK_BODY_SIZE,
+  TASKS_API_PATH,
   USAGE_API_PREFIX,
   WS_CLOSE_FORBIDDEN_ORIGIN,
   WS_CLOSE_UNAUTHORIZED,
 } from './constants.js';
 import { applyReportedContext } from './contextUsage.js';
 import { hookProviderById } from './providers/index.js';
+import { addTask, getTasks } from './taskBoard/taskBoard.js';
+import { castRoles } from './taskBoard/taskWriter.js';
 import { registerTerminalRoutes } from './terminal/terminalRoutes.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
 import type { AgentState } from './types.js';
@@ -121,6 +124,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   registerHealthRoute(app);
   registerHookRoute(app, options);
   registerUsageRoute(app, options);
+  registerTaskRoutes(app, options);
   registerWebSocketRoute(app, options, allowedHostnames);
   registerTerminalRoutes(app, {
     token: options.token,
@@ -205,6 +209,29 @@ function registerUsageRoute(app: FastifyInstance, options: HttpServerOptions): v
       const context = provider?.usageBridge?.normalizeContext(request.body);
       if (context) applyReportedContext(options.store, context);
       reply.send('ok');
+    },
+  );
+}
+
+// ── Task board ─────────────────────────────────────────────────
+
+/** Where scripts (the task writer's task command) list and add tasks. A task added here is
+ *  broadcast like one added in an office, so every office and the dispatcher follow. */
+function registerTaskRoutes(app: FastifyInstance, options: HttpServerOptions): void {
+  app.get(TASKS_API_PATH, { preHandler: bearerAuth(options.token) }, async () => ({
+    tasks: getTasks(),
+    roles: castRoles(),
+  }));
+  app.post<{ Body: unknown }>(
+    TASKS_API_PATH,
+    { preHandler: bearerAuth(options.token) },
+    async (request, reply) => {
+      const task = addTask((message) => options.store.broadcast(message), request.body);
+      if (!task) {
+        reply.code(400).send({ error: 'a task needs a title, and the board takes 500 at most' });
+        return;
+      }
+      reply.send({ task });
     },
   );
 }

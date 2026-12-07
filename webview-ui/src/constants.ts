@@ -877,3 +877,21 @@ export const MUSIC_VERSION_GAP_PX = 6;
 export const VERSION_LABEL_BOTTOM_PX = 10;
 /** The update notice / changelog tooltip, this far above the label's spot. */
 export const VERSION_NOTICE_ABOVE_PX = 34;
+
+// ── Task board ──────────────────────────────────────────────
+/** The furniture that opens the task board when pressed in the office. */
+export const TASK_BOARD_FURNITURE_TYPE = 'TASK_BOARD';
+/** The board's columns, in order, and what each is called. */
+export const TASK_COLUMNS = [
+  { state: 'todo', label: 'To do' },
+  { state: 'doing', label: 'Doing' },
+  { state: 'waiting', label: 'Waiting for you' },
+  { state: 'done', label: 'Done' },
+] as const;
+/** A column's accent, by task state. */
+export const TASK_STATE_COLORS = {
+  todo: '#e0b84a',
+  doing: '#6fa8dc',
+  waiting: '#e07a5f',
+  done: '#7cc47a',
+} as const;

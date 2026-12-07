@@ -43,6 +43,8 @@ import { applyConsentChoice } from './providers/hook/consentExecutor.js';
 import { hooksConsentRequest } from './providers/hook/consentGate.js';
 import { claudeProvider, hookProviderById, hookProviders } from './providers/index.js';
 import { recentCharactersMessage, recordCharacterUse } from './recentCharacters.js';
+import { handleTaskClientMessage, tasksLoadedMessage } from './taskBoard/taskBoard.js';
+import { taskWriterBrief } from './taskBoard/taskWriter.js';
 import { launchStandaloneAgent } from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
 import { applyUsageBridgeChoice, usageSnapshotMessages } from './usageLimits.js';
@@ -106,7 +108,7 @@ const KEY_GHOST_HEADLESS_AGENTS = 'pixel-agents.ghostHeadlessAgents';
 const KEY_WATCH_ALL_SESSIONS = 'pixel-agents.watchAllSessions';
 const KEY_HOOKS_INFO_SHOWN = 'pixel-agents.hooksInfoShown';
 const KEY_SHOW_AREAS = 'pixel-agents.showAreas';
-const KEY_BYPASS_PERMISSIONS = 'pixel-agents.bypassPermissions';
+export const KEY_BYPASS_PERMISSIONS = 'pixel-agents.bypassPermissions';
 const KEY_SHOW_HOST_DIRECTORIES = 'pixel-agents.showHostDirectories';
 
 /** The provider whose conversations the sidebar lists and resumes: the first
@@ -197,6 +199,28 @@ export function handleClientMessage(
       if (launched === null) break;
       const recent = recordCharacterUse(picked);
       if (recent) store.broadcast(recent);
+      break;
+    }
+
+    case 'addTask':
+    case 'updateTask':
+    case 'removeTask':
+      // Shared with the VS Code adapter: every change is broadcast as tasksLoaded, which the
+      // task dispatcher hears too.
+      handleTaskClientMessage(msg, (message) => store.broadcast(message));
+      break;
+
+    case 'launchTaskWriter': {
+      // The writer is an agent in a terminal of the office: standalone only, like launchAgent.
+      if (!runtime || !ctx.ptyManager || !ctx.packageRoot) break;
+      launchStandaloneAgent(
+        { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider },
+        {
+          directoryPath: msg.directoryPath as string | undefined,
+          bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
+          brief: taskWriterBrief(ctx.packageRoot),
+        },
+      );
       break;
     }
 
@@ -613,6 +637,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   //    (from server cache, loaded at startup via pngjs)
   send(characterProfilesLoadedMessage());
   send(recentCharactersMessage());
+  send({ ...tasksLoadedMessage() });
   if (cache) {
     send({ type: 'characterSpritesLoaded', characters: cache.characters.characters });
     if (cache.pets) {

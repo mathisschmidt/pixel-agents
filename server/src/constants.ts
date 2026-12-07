@@ -219,6 +219,21 @@ export const WARDROBE_ITEMS_FILE_NAME = 'wardrobe-items.json';
  *  hand-edited source corrupting the stored values with out-of-range values. */
 export const MAX_CHARACTER_REPEAT = 1_000;
 
+// ── Task board ──────────────────────────────────────────────
+/** The task board's tasks, in the persistence dir (shared by both surfaces). */
+export const TASKS_FILE_NAME = 'tasks.json';
+/** Where scripts (the task writer's) add and list tasks: Bearer-authenticated like hooks. */
+export const TASKS_API_PATH = '/api/tasks';
+/** The task command the task writer runs, bundled beside the hook scripts (dist/hooks/). */
+export const TASK_SCRIPT_NAME = 'pixel-agents-task.js';
+/** A freshly launched agent is handed a task only once its CLI has had time to start. */
+export const TASK_BOOT_DELAY_MS = 4_000;
+/** How long an agent rests after a turn before it picks up a task: the Done bubble shows,
+ *  and a user about to type into its terminal gets there first. */
+export const TASK_PICKUP_DELAY_MS = 2_500;
+/** Between pasting a task into a terminal and pressing Enter: a TUI reads the paste first. */
+export const TASK_PROMPT_SUBMIT_DELAY_MS = 150;
+
 // ── Recent conversations (the sidebar) ──────────────────────
 /** What each conversation's agent wore and where it sat, in the persistence dir. */
 export const CONVERSATIONS_FILE_NAME = 'conversations.json';

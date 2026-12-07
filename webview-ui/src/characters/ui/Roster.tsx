@@ -6,6 +6,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import type { CharacterProfile } from '../../../../core/src/characterProfiles.js';
+import { MAX_ROLE_LENGTH } from '../../../../core/src/tasks.js';
 import { PixelIcon } from '../../components/ui/PixelIcon.js';
 import { castStore } from '../castStore.js';
 import { ArmedButton } from './ArmedButton.js';
@@ -16,6 +18,12 @@ import { useStudio } from './studio.js';
 import { ViewButton } from './ViewButton.js';
 
 const FRONT: SpriteView = { kind: 'frame', facing: 'down', frame: 0 };
+
+/** A character's role, as typed: an empty one is no role (the field is left out). */
+function setRole(draft: CharacterProfile, role: string): void {
+  if (role) draft.role = role;
+  else delete draft.role;
+}
 
 /** The roster's actions on the cast, as both rosters list them. */
 const ROSTER_ACTIONS: { label: string; title?: string; run: (a: CastActions) => void }[] = [
@@ -92,6 +100,20 @@ export function RosterPane() {
                 });
               }}
             />
+            <input
+              className="chv-card-role"
+              value={p.role ?? ''}
+              placeholder="Role"
+              maxLength={MAX_ROLE_LENGTH}
+              title="What this character does. An agent wearing it takes the task board's tasks for this role."
+              aria-label={`Role for char_${i}`}
+              onChange={(e) => {
+                const role = e.target.value;
+                castStore.updateAt(i, (draft) => {
+                  setRole(draft, role);
+                });
+              }}
+            />
             {cast.profiles.length > 1 && (
               <button
                 type="button"
@@ -145,6 +167,20 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
             const name = e.target.value;
             castStore.update((draft) => {
               draft.name = name;
+            });
+          }}
+        />
+      </label>
+      <label className="chv-more-name">
+        <span>Role</span>
+        <input
+          value={profile.role ?? ''}
+          placeholder="Takes the board's tasks for this role"
+          maxLength={MAX_ROLE_LENGTH}
+          onChange={(e) => {
+            const role = e.target.value;
+            castStore.update((draft) => {
+              setRole(draft, role);
             });
           }}
         />

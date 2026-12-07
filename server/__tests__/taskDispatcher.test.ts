@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createAgentState } from '../src/agentState.js';
+import { AgentStateStore } from '../src/agentStateStore.js';
+import { addTask, changeTasks, getTasks } from '../src/taskBoard/taskBoard.js';
+import { pastedText, type TaskDelivery, TaskDispatcher } from '../src/taskBoard/taskDispatcher.js';
+
+const PICKUP = 1000;
+const BOOT = 3000;
+
+function agent(store: AgentStateStore, id: number): void {
+  store.set(
+    id,
+    createAgentState({
+      id,
+      sessionId: `s-${id}`,
+      projectDir: '/p',
+      jsonlFile: `/p/s-${id}.jsonl`,
+      isExternal: false,
+    }),
+  );
+}
+
+function setup(roles: Record<number, string>, opts: { launch?: boolean } = {}) {
+  const store = new AgentStateStore();
+  const delivered: { id: number; prompt: string }[] = [];
+  const launched: { palette: number; prompt: string }[] = [];
+  let nextId = 50;
+  const delivery: TaskDelivery = {
+    canDeliver: (id) => store.has(id),
+    deliver: (id, prompt) => delivered.push({ id, prompt }),
+    launch: opts.launch
+      ? (palette, prompt) => {
+          launched.push({ palette, prompt });
+          const id = nextId++;
+          roles[id] = palette === 7 ? 'reviewer' : 'other';
+          agent(store, id);
+          return id;
+        }
+      : undefined,
+  };
+  const dispatcher = new TaskDispatcher(store, delivery, {
+    roleOf: (id) => roles[id],
+    characterFor: (role) => (role === 'reviewer' ? 7 : undefined),
+    pickupDelayMs: PICKUP,
+    bootDelayMs: BOOT,
+  });
+  const status = (id: number, status: 'active' | 'waiting', awaitingInput?: boolean) =>
+    store.broadcast({ type: 'agentStatus', id, status, awaitingInput });
+  const add = (title: string, role?: string) =>
+    addTask((m) => store.broadcast(m), { title, role })!;
+  return { store, dispatcher, delivered, launched, status, add };
+}
+
+const stateOf = (id: string) => getTasks().find((t) => t.id === id);
+
+describe('TaskDispatcher', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    changeTasks(
+      () => {},
+      () => [],
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('hands a task to a done agent of its role, and follows it to Done', async () => {
+    const { store, dispatcher, delivered, status, add } = setup({ 1: 'frontend' });
+    agent(store, 1);
+    status(1, 'waiting'); // its turn ended
+    const task = add('Fix the header', 'Frontend');
+
+    await vi.advanceTimersByTimeAsync(PICKUP - 1);
+    expect(delivered).toEqual([]); // it rests first
+    await vi.advanceTimersByTimeAsync(1);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].id).toBe(1);
+    expect(delivered[0].prompt).toContain('Fix the header');
+    expect(stateOf(task.id)).toMatchObject({ state: 'doing', agentId: 1 });
+
+    // A turn end from before the agent read its task settles nothing.
+    status(1, 'waiting');
+    expect(stateOf(task.id)?.state).toBe('doing');
+
+    status(1, 'active');
+    status(1, 'waiting', true); // it asks the user something
+    expect(stateOf(task.id)?.state).toBe('waiting');
+    status(1, 'active'); // the user answered
+    expect(stateOf(task.id)?.state).toBe('doing');
+    status(1, 'waiting');
+    expect(stateOf(task.id)?.state).toBe('done');
+    dispatcher.dispose();
+  });
+
+  it('never hands a task to an agent without the role, or one asking the user something', async () => {
+    const { store, dispatcher, delivered, status, add } = setup({ 1: 'reviewer', 2: '' });
+    agent(store, 1);
+    agent(store, 2);
+    add('Fix the header', 'frontend');
+    status(1, 'waiting');
+    status(2, 'waiting');
+    await vi.advanceTimersByTimeAsync(BOOT + PICKUP);
+    expect(delivered).toEqual([]);
+
+    add('Anything', undefined); // any role: the reviewer may, the agent with no role may not
+    status(1, 'waiting', true); // but the reviewer is waiting on the user
+    await vi.advanceTimersByTimeAsync(BOOT + PICKUP);
+    expect(delivered).toEqual([]);
+    status(1, 'active');
+    status(1, 'waiting');
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(delivered.map((d) => d.id)).toEqual([1]);
+    dispatcher.dispose();
+  });
+
+  it('gives a freshly launched agent time to start, then hands it a waiting task', async () => {
+    const { store, dispatcher, delivered, add } = setup({ 3: 'ops' });
+    add('Deploy', 'ops');
+    agent(store, 3);
+    await vi.advanceTimersByTimeAsync(BOOT - 1);
+    expect(delivered).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(delivered.map((d) => d.id)).toEqual([3]);
+    dispatcher.dispose();
+  });
+
+  it('hands the task back to To do when its agent leaves, without launching a replacement', async () => {
+    const { store, dispatcher, launched, status, add } = setup({ 1: 'reviewer' }, { launch: true });
+    agent(store, 1);
+    status(1, 'waiting');
+    const task = add('Review the PR', 'reviewer');
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(stateOf(task.id)?.agentId).toBe(1);
+
+    store.delete(1);
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(stateOf(task.id)).toMatchObject({ state: 'todo' });
+    expect(stateOf(task.id)?.agentId).toBeUndefined();
+    expect(launched).toEqual([]);
+    dispatcher.dispose();
+  });
+
+  it('wakes an agent for a role nobody in the office has, its session starting on the task', async () => {
+    const { dispatcher, launched, add } = setup({}, { launch: true });
+    const first = add('Review the PR', 'reviewer');
+    const second = add('Review the docs', 'reviewer');
+    add('Paint the wall', 'painter'); // no character has it: nothing to launch
+    await vi.advanceTimersByTimeAsync(0);
+    expect(launched).toHaveLength(1); // one agent per role
+    expect(launched[0].palette).toBe(7);
+    expect(launched[0].prompt).toContain('Review the PR');
+    expect(stateOf(first.id)).toMatchObject({ state: 'doing', agentId: 50 });
+    expect(stateOf(second.id)?.state).toBe('todo'); // waits for that agent
+    dispatcher.dispose();
+  });
+
+  it('pastes a task so a newline never submits it early', () => {
+    expect(pastedText('a\nb')).toBe('\x1b[200~a\nb\x1b[201~');
+    expect(pastedText('x\x1b[201~y')).toBe('\x1b[200~x[201~y\x1b[201~');
+  });
+});

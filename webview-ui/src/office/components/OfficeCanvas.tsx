@@ -5,6 +5,7 @@ import {
   CAMERA_FOLLOW_SNAP_THRESHOLD,
   OFFICE_CANVAS_TEST_ID,
   PAN_MARGIN_FRACTION,
+  TASK_BOARD_FURNITURE_TYPE,
   ZOOM_MAX,
   ZOOM_MIN,
   ZOOM_SCROLL_THRESHOLD,
@@ -20,7 +21,7 @@ import type { EditorRenderState, SelectionRenderState } from '../engine/renderer
 import { renderFrame } from '../engine/renderer.js';
 import type { ButtonBounds } from '../engine/selectionButtons.js';
 import { selectionButtonAt as buttonAt } from '../engine/selectionButtons.js';
-import { EditTool, TILE_SIZE } from '../types.js';
+import { EditTool, type OfficeLayout, TILE_SIZE } from '../types.js';
 import { computeNormalModeCursor } from './officeCanvasCursor.js';
 import { useCanvasTouchGestures } from './useCanvasTouchGestures.js';
 
@@ -34,9 +35,16 @@ function dragMoveCursor(editorState: EditorState): string {
   return editorState.dragDuplicate ? 'copy' : 'grabbing';
 }
 
+/** Whether a task board covers (col, row). */
+function isTaskBoard(layout: OfficeLayout, col: number, row: number): boolean {
+  return furnitureAt(layout, col, row)?.type === TASK_BOARD_FURNITURE_TYPE;
+}
+
 interface OfficeCanvasProps {
   officeState: OfficeState;
   onClick: (agentId: number) => void;
+  /** A task board was pressed in the office (not while editing the layout). */
+  onOpenTaskBoard?: () => void;
   isEditMode: boolean;
   editorState: EditorState;
   onEditorTileAction: (col: number, row: number) => void;
@@ -65,6 +73,7 @@ interface OfficeCanvasProps {
 export function OfficeCanvas({
   officeState,
   onClick,
+  onOpenTaskBoard,
   isEditMode,
   editorState,
   onEditorTileAction,
@@ -426,6 +435,7 @@ export function OfficeCanvas({
           getSeatAtTile: (col, row) => officeState.getSeatAtTile(col, row),
           getSeat: (seatId) => officeState.seats.get(seatId),
           getCharacter: (id) => officeState.characters.get(id),
+          isTaskBoardAt: (col, row) => isTaskBoard(officeState.getLayout(), col, row),
         });
       }
       officeState.hoveredAgentId = hitId;
@@ -659,6 +669,17 @@ export function OfficeCanvas({
         return;
       }
 
+      // A task board: pressing it opens the board.
+      const boardTile = screenToTile(clientX, clientY);
+      if (
+        onOpenTaskBoard &&
+        boardTile &&
+        isTaskBoard(officeState.getLayout(), boardTile.col, boardTile.row)
+      ) {
+        onOpenTaskBoard();
+        return;
+      }
+
       // No agent hit — check seat click while agent is selected
       if (officeState.selectedAgentId !== null) {
         const selectedCh = officeState.characters.get(officeState.selectedAgentId);
@@ -696,7 +717,7 @@ export function OfficeCanvas({
         officeState.cameraFollowId = null;
       }
     },
-    [officeState, onClick, screenToWorld, screenToTile, tapSelectsFirst],
+    [officeState, onClick, onOpenTaskBoard, screenToWorld, screenToTile, tapSelectsFirst],
   );
 
   const handleClick = useCallback(

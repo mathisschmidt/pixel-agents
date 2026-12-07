@@ -129,6 +129,8 @@ components:
         - $ref: '#/components/schemas/DirectorySuggestions'
         - $ref: '#/components/schemas/ConversationsLoaded'
         - $ref: '#/components/schemas/ConversationSearchResults'
+        # Task board
+        - $ref: '#/components/schemas/TasksLoaded'
         # Terminal (standalone embedded terminal control plane)
         - $ref: '#/components/schemas/TerminalAvailability'
         - $ref: '#/components/schemas/TerminalSessionOpened'
@@ -172,6 +174,10 @@ components:
         - $ref: '#/components/schemas/RequestConversations'
         - $ref: '#/components/schemas/SearchConversations'
         - $ref: '#/components/schemas/ResumeConversation'
+        - $ref: '#/components/schemas/AddTask'
+        - $ref: '#/components/schemas/UpdateTask'
+        - $ref: '#/components/schemas/RemoveTask'
+        - $ref: '#/components/schemas/LaunchTaskWriter'
         - $ref: '#/components/schemas/RequestDiagnostics'
       discriminator: type
 
@@ -912,6 +918,23 @@ components:
             type: array
             items:
               type: string
+
+    TasksLoaded:
+      description: |
+        Every task on the task board (~/.pixel-agents/tasks.json, shared by every office on
+        the host), oldest first. Sent on `webviewReady`, and broadcast after every change:
+        a task added, edited, moved or removed in an office or through POST /api/tasks, an
+        agent picking one up or finishing it, or another process rewriting the file.
+      type: object
+      additionalProperties: false
+      required: [type, tasks]
+      properties:
+        type:
+          const: tasksLoaded
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
 
     CardOrderLoaded:
       description: |
@@ -1715,6 +1738,69 @@ components:
         enabled:
           type: boolean
 
+    AddTask:
+      description: Put a new task on the task board, in To do.
+      type: object
+      additionalProperties: false
+      required: [type, title]
+      properties:
+        type:
+          const: addTask
+        title:
+          type: string
+        details:
+          type: string
+        role:
+          type: string
+          description: The role it needs. Absent or empty, any agent with a role may take it.
+
+    UpdateTask:
+      description: |
+        Change a task: its text, the role it needs, or its state. Moving it back to To do
+        frees it (its agent no longer works it); a field left out is kept.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: updateTask
+        id:
+          type: string
+        title:
+          type: string
+        details:
+          type: string
+        role:
+          type: string
+          description: Empty = any role.
+        state:
+          $ref: '#/components/schemas/TaskState'
+
+    RemoveTask:
+      description: Take a task off the task board.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: removeTask
+        id:
+          type: string
+
+    LaunchTaskWriter:
+      description: |
+        Launch the task writer: a Claude agent told to turn what the user says into tasks
+        on the board (standalone only: it runs in a terminal of the office).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: launchTaskWriter
+        directoryPath:
+          type: string
+          description: Path of the Directory to launch into. Absent, the server's own.
+
     RequestDiagnostics:
       description: Request agent connection diagnostics (server responds with agentDiagnostics).
       type: object
@@ -1725,6 +1811,44 @@ components:
           const: requestDiagnostics
 
     # ── Supporting schemas ─────────────────────────────────────────
+
+    Task:
+      description: |
+        One task on the task board. An agent whose character has the role it needs (any
+        role, when it names none) picks it up once its turn is done: the office types it
+        into the agent's terminal as its next prompt.
+      type: object
+      additionalProperties: false
+      required: [id, title, details, state, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        details:
+          type: string
+        role:
+          type: string
+          description: The role it needs (a character's role). Absent = any agent with a role.
+        state:
+          $ref: '#/components/schemas/TaskState'
+        agentId:
+          type: integer
+          description: The agent working on it, while it is doing or waiting.
+        createdAt:
+          type: number
+          description: When it was added (ms since the epoch).
+        updatedAt:
+          type: number
+          description: When it last changed (ms since the epoch).
+
+    TaskState:
+      description: |
+        Where a task stands. `todo`: nobody has it. `doing`: an agent is working on it.
+        `waiting`: its agent asked the user something and waits for the answer. `done`: its
+        agent finished it.
+      type: string
+      enum: [todo, doing, waiting, done]
 
     UsageWindow:
       description: One rate-limit window of the account's plan.
@@ -1859,6 +1983,12 @@ components:
             gives those `char-<index>`.
         name:
           type: string
+        role:
+          type: string
+          description: |
+            What the character is for, in the user's words ("frontend", "reviewer"). An agent
+            wearing a character with a role works the task board; one without never gets a
+            task.
         body:
           type: string
           description: Body build ('flat' or 'bust'). The only required part.

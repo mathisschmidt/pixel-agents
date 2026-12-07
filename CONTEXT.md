@@ -77,6 +77,32 @@ _Avoid_: close, delete
 An agent whose transcript has been deleted, so the session it represents no longer exists. The office removes orphaned agents automatically.
 _Avoid_: stale (implies inactivity or age, which never removes an agent), dead, ended
 
+## Task Board
+
+**Task board**:
+The furniture that holds the office's tasks (Wall tab of the layout editor). Pressing it opens the board: To do, Doing, Waiting for you, Done. The tasks belong to the host, not to the board: every office on the host shows the same ones, with or without a board placed.
+_Avoid_: kanban (fine in prose, not in code), todo list, backlog
+
+**Role**:
+What a character is for, in a few words the user writes on it in the Characters view ("frontend", "reviewer"). An agent wearing a character has its role. Only agents with a role work the board; an agent without one never gets a task.
+_Avoid_: skill, job, specialty
+
+**Task**:
+A piece of work on the task board: a title, details, and the role it needs (or any role). Never assigned to an agent by the user: the board hands it out.
+_Avoid_: ticket, issue, card (that's how the board draws it), subtask (that's a sub-agent's label)
+
+**Pick up**:
+An agent with a role that is Done takes the oldest To do task its role takes: the office types the task into its terminal as its next prompt. Its next turn end settles the task: Waiting for you when it asked something, Done otherwise.
+_Avoid_: assign, dispatch (fine for the code that does it), claim
+
+**Wake**:
+Launch an agent for a task whose role no agent in the office has: it wears the first character with that role, and its session starts on the task. One agent per role; closing an agent never wakes its replacement.
+_Avoid_: spawn (that's the character-level visual event), auto-launch
+
+**Task writer**:
+An agent launched from the board to turn what the user says into tasks, through the task command (`pixel-agents-task.js add`). An ordinary agent in every other way.
+_Avoid_: copilot, task bot
+
 ## Interaction
 
 **Select**:

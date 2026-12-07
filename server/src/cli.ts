@@ -20,6 +20,7 @@ import {
 } from './assetReload.js';
 import { getCharacterProfiles, watchCharacterProfiles } from './characterProfilesPersistence.js';
 import type { AssetCache, ReloadAssetsSideEffect } from './clientMessageHandler.js';
+import { KEY_BYPASS_PERMISSIONS } from './clientMessageHandler.js';
 import {
   getHooksConsent,
   getHooksEnabled,
@@ -34,6 +35,7 @@ import {
   WILDCARD_HOSTNAMES,
 } from './constants.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
+import { hostDirectory } from './hostDirectory.js';
 import {
   claudeProvider,
   copyHookScript,
@@ -41,6 +43,9 @@ import {
   hookProviders,
 } from './providers/index.js';
 import { PixelAgentsServer } from './server.js';
+import { watchTasks } from './taskBoard/taskBoard.js';
+import { TaskDispatcher } from './taskBoard/taskDispatcher.js';
+import { terminalTaskDelivery } from './taskBoard/terminalTaskDelivery.js';
 import {
   defaultPtyHostSocket,
   ptyHostLogFile,
@@ -308,6 +313,8 @@ async function main(): Promise<void> {
     (message) => store.broadcast(message),
     store,
   );
+  // So is the task board.
+  const tasksWatcher = watchTasks((message) => store.broadcast(message));
 
   // ── Create server ──
   const server = new PixelAgentsServer();
@@ -333,6 +340,20 @@ async function main(): Promise<void> {
     if (reattached.length > 0) {
       console.log(`[Pixel Agents] Reattached ${reattached.length} running agent(s)`);
     }
+
+    // The task board hands its tasks to the agents whose characters have the role, typing
+    // them into their terminals, and wakes an agent for a role nobody in the office has.
+    const taskDispatcher = new TaskDispatcher(
+      store,
+      terminalTaskDelivery({
+        store,
+        runtime,
+        ptyManager,
+        provider: claudeProvider,
+        hostDirectories: () => [hostDirectory()],
+        bypassPermissions: () => adapter.getSetting(KEY_BYPASS_PERMISSIONS, false),
+      }),
+    );
 
     // Wire hook events: HTTP POST -> runtime -> hookEventHandler -> agents
     server.onHookEvent((providerId, event) => {
@@ -518,6 +539,10 @@ async function main(): Promise<void> {
       // its agent): exiting now would cancel the SIGKILL escalation and leave
       // a child that ignores SIGHUP orphaned on a dead server. With the PTY
       // host: just disconnect; the agents keep running.
+      // The board first: terminals ending now must not wake agents to replace them. Their
+      // tasks stay with them; the next server hands them back if they're gone for good.
+      taskDispatcher.dispose();
+      tasksWatcher.dispose();
       await ptyManager.shutdown();
       characterProfilesWatcher.dispose();
       // With the PTY host, stop, not dispose: the saved list keeps whoever is

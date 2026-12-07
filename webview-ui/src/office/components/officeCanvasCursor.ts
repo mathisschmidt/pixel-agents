@@ -1,7 +1,7 @@
 // webview-ui/src/office/components/officeCanvasCursor.ts
 //
 // Pure cursor resolver for the OfficeCanvas in normal (non-edit) mode.
-// Decision cascade: character hit → pet hit → seat-reassign hit → default.
+// Decision cascade: character hit → pet hit → task board → seat-reassign hit → default.
 // All callers pass closures over the OfficeState — no direct coupling.
 
 export interface OfficeCursorTile {
@@ -25,6 +25,8 @@ export interface OfficeCursorState {
   getSeatAtTile: (col: number, row: number) => string | null;
   getSeat: (seatId: string) => OfficeCursorSeat | undefined;
   getCharacter: (id: number) => OfficeCursorCharacter | undefined;
+  /** Whether a task board (it opens the board when pressed) covers this tile. */
+  isTaskBoardAt?: (col: number, row: number) => boolean;
 }
 
 export type OfficeCursor = 'pointer' | 'default';
@@ -37,6 +39,11 @@ export function computeNormalModeCursor(state: OfficeCursorState): OfficeCursor 
 
   // 2. Pet hit → pointer. Explicit !== null so empty-string id still counts as a hit.
   if (state.petId !== null) {
+    return 'pointer';
+  }
+
+  // 2b. A task board: pressing it opens the board.
+  if (state.tile && state.isTaskBoardAt?.(state.tile.col, state.tile.row)) {
     return 'pointer';
   }
 

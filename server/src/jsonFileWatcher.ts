@@ -1,7 +1,8 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
-import { JSON_FILE_POLL_INTERVAL_MS } from './constants.js';
+import { JSON_FILE_POLL_INTERVAL_MS, PIXEL_AGENTS_DIR } from './constants.js';
 
 export interface JsonFileWatcher {
   dispose(): void;
@@ -124,5 +125,58 @@ export function watchJsonFile(
         pollTimer = null;
       }
     },
+  };
+}
+
+export interface CachedJsonFile<T> {
+  /** The file's value: read from disk once per path, then served from the cache. */
+  get(): T;
+  /** Cache `value` as the file's content (it was just written, or seen changed). */
+  set(value: T, filePath?: string): void;
+  /** The file's path under the current home directory. */
+  path(): string;
+  /** The file's validator. */
+  parse(value: unknown): T | null;
+  /** The file's name, for log lines. */
+  fileName: string;
+}
+
+/**
+ * One JSON file under ~/.pixel-agents/, validated by `parse` and cached. Keyed by path so a
+ * different $HOME (tests) re-reads. Absent, malformed (warned) or unreadable (logged) = the
+ * `fallback`.
+ */
+export function cachedJsonFile<T>(opts: {
+  fileName: string;
+  label: string;
+  parse: (value: unknown) => T | null;
+  fallback: () => T;
+}): CachedJsonFile<T> {
+  let cache: { filePath: string; value: T } | null = null;
+  const filePath = () => path.join(os.homedir(), PIXEL_AGENTS_DIR, opts.fileName);
+  function readFromDisk(file: string): T {
+    try {
+      if (fs.existsSync(file)) {
+        const value = opts.parse(JSON.parse(fs.readFileSync(file, 'utf-8')));
+        if (value) return value;
+        console.warn(`[Pixel Agents] Ignoring malformed ${opts.fileName}`);
+      }
+    } catch (err) {
+      console.error(`[Pixel Agents] Failed to read ${opts.label}:`, err);
+    }
+    return opts.fallback();
+  }
+  return {
+    get() {
+      const file = filePath();
+      if (cache?.filePath !== file) cache = { filePath: file, value: readFromDisk(file) };
+      return cache.value;
+    },
+    set(value, file = filePath()) {
+      cache = { filePath: file, value };
+    },
+    path: filePath,
+    parse: opts.parse,
+    fileName: opts.fileName,
   };
 }

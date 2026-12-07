@@ -59,7 +59,7 @@ export const DEFAULT_EYE_ROWS: EyeRows = 'bottom';
 export type CharacterProfile = Omit<GeneratedCharacterProfile, 'eyeRows'> & { eyeRows?: EyeRows };
 
 /** The generated profile's string fields that aren't part ids. */
-type NonSlotString = 'id' | 'name' | 'eyeShape' | 'eyeRows';
+type NonSlotString = 'id' | 'name' | 'role' | 'eyeShape' | 'eyeRows';
 type GeneratedSlot = {
   [K in keyof GeneratedCharacterProfile]-?: GeneratedCharacterProfile[K] extends string | undefined
     ? K extends NonSlotString
@@ -98,8 +98,8 @@ const CHARACTER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A fresh character id. */
 export const newCharacterId = (): string => newLocalId('c', 6);
-/** Every profile field that holds a string besides the body (name, eye shape, part ids). */
-const STRING_FIELDS = ['name', 'eyeShape', ...CHARACTER_SLOTS.filter((s) => s !== 'body')];
+/** Every profile field that holds a string besides the body (name, role, eye shape, part ids). */
+const STRING_FIELDS = ['name', 'role', 'eyeShape', ...CHARACTER_SLOTS.filter((s) => s !== 'body')];
 
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);

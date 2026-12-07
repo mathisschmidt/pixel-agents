@@ -50,6 +50,7 @@ export type ServerMessage =
   | DirectorySuggestions
   | ConversationsLoaded
   | ConversationSearchResults
+  | TasksLoaded
   | TerminalAvailability
   | TerminalSessionOpened
   | TerminalSessionClosed
@@ -89,6 +90,10 @@ export type ClientMessage =
   | RequestConversations
   | SearchConversations
   | ResumeConversation
+  | AddTask
+  | UpdateTask
+  | RemoveTask
+  | LaunchTaskWriter
   | RequestDiagnostics;
 
 export interface ProviderCapabilities {
@@ -262,6 +267,7 @@ export interface CharacterProfilesLoaded {
 export interface CharacterProfile {
   id?: string;
   name?: string;
+  role?: string;
   body: string;
   eyeShape?: string;
   eyeRows?: string;
@@ -503,6 +509,24 @@ export interface FoundConversation {
   conversation: Conversation;
 }
 
+export interface TasksLoaded {
+  type: 'tasksLoaded';
+  tasks: Task[];
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  details: string;
+  role?: string;
+  state: TaskState;
+  agentId?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type TaskState = 'todo' | 'doing' | 'waiting' | 'done';
+
 export interface TerminalAvailability {
   type: 'terminalAvailability';
   available: boolean;
@@ -709,6 +733,32 @@ export interface ResumeConversation {
   type: 'resumeConversation';
   sessionId: string;
   directoryPath: string;
+}
+
+export interface AddTask {
+  type: 'addTask';
+  title: string;
+  details?: string;
+  role?: string;
+}
+
+export interface UpdateTask {
+  type: 'updateTask';
+  id: string;
+  title?: string;
+  details?: string;
+  role?: string;
+  state?: TaskState;
+}
+
+export interface RemoveTask {
+  type: 'removeTask';
+  id: string;
+}
+
+export interface LaunchTaskWriter {
+  type: 'launchTaskWriter';
+  directoryPath?: string;
 }
 
 export interface RequestDiagnostics {

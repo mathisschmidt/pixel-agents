@@ -46,6 +46,7 @@ import {
   setHooksEnabled as persistHooksEnabled,
   writeConfig,
 } from '../../server/src/configPersistence.js';
+import { TASK_PROMPT_SUBMIT_DELAY_MS } from '../../server/src/constants.js';
 import {
   handleDirectoryClientMessage,
   type HostDirectoryEntry,
@@ -72,6 +73,12 @@ import {
 } from '../../server/src/providers/index.js';
 import { recentCharactersMessage, recordCharacterUse } from '../../server/src/recentCharacters.js';
 import { PixelAgentsServer } from '../../server/src/server.js';
+import {
+  handleTaskClientMessage,
+  tasksLoadedMessage,
+  watchTasks,
+} from '../../server/src/taskBoard/taskBoard.js';
+import { pastedText, TaskDispatcher } from '../../server/src/taskBoard/taskDispatcher.js';
 import { applyUsageBridgeChoice, usageSnapshotMessages } from '../../server/src/usageLimits.js';
 import {
   getProjectDirPath,
@@ -130,6 +137,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   // Cross-window layout sync
   layoutWatcher: JsonFileWatcher | null = null;
   private characterProfilesWatcher: { dispose(): void }; // characters.json, shared cross-process
+  private tasksWatcher: { dispose(): void }; // tasks.json, shared cross-process
+  private taskDispatcher: TaskDispatcher;
 
   // Pixel Agents Server (hook event reception)
   private pixelAgentsServer: PixelAgentsServer | null = null;
@@ -151,6 +160,19 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (m) => this.store.broadcast(m),
       this.store,
     );
+    // The task board: tasks.json is shared with the standalone surface, and a task goes to
+    // an agent of its role by being typed into the agent's terminal (VS Code launches no
+    // agent for a task: that is standalone's).
+    this.tasksWatcher = watchTasks((m) => this.store.broadcast(m));
+    this.taskDispatcher = new TaskDispatcher(this.store, {
+      canDeliver: (id) => this.store.get(id)?.terminalRef !== undefined,
+      deliver: (id, prompt) => {
+        const terminal = this.store.get(id)?.terminalRef;
+        if (!terminal) return;
+        terminal.sendText(pastedText(prompt), false);
+        setTimeout(() => terminal.sendText('\r', false), TASK_PROMPT_SUBMIT_DELAY_MS);
+      },
+    });
     // Workspace folders are this host's Directory contribution, so a folder
     // added to or removed from the workspace changes the union the drawer
     // shows. Registered once here (not per resolveWebviewView) and buffered
@@ -561,6 +583,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             send(recentCharactersMessage());
           },
         });
+      } else if (
+        message.type === 'addTask' ||
+        message.type === 'updateTask' ||
+        message.type === 'removeTask'
+      ) {
+        handleTaskClientMessage({ ...message }, (m) => this.store.broadcast(m));
       } else if (message.type === 'exportFile') {
         await this.exportFile(message.filename, message.dataBase64);
       } else if (message.type === 'saveLayout') {
@@ -891,6 +919,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         // Character profiles (the cast agents are drawn from), before any asset or layout
         this.webview?.postMessage(characterProfilesLoadedMessage());
         this.webview?.postMessage(recentCharactersMessage());
+        this.webview?.postMessage(tasksLoadedMessage());
 
         // Load furniture assets BEFORE sending layout
         (async () => {
@@ -1203,12 +1232,15 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   }
 
   dispose() {
+    // The board first: agents leaving now must not hand their tasks around.
+    this.taskDispatcher.dispose();
     this.pixelAgentsServer?.stop();
     this.pixelAgentsServer = null;
     this.runtime.dispose();
     this.layoutWatcher?.dispose();
     this.layoutWatcher = null;
     this.characterProfilesWatcher.dispose();
+    this.tasksWatcher.dispose();
     this.store.dispose();
   }
 }

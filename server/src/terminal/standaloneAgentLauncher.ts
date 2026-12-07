@@ -15,7 +15,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import type { HookProvider } from '../../../core/src/provider.js';
+import type { HookProvider, LaunchBrief } from '../../../core/src/provider.js';
 import type { PersistedAgent } from '../../../core/src/schemas.js';
 import { restoredAgentInit } from '../agentPersistence.js';
 import type { AgentRuntime } from '../agentRuntime.js';
@@ -52,6 +52,11 @@ export interface LaunchStandaloneAgentOptions {
    *  id, same transcript (read from its end), and the seat its agent sat in
    *  when that one is free. */
   resume?: { sessionId: string; transcript: string; seatId?: string };
+  /** What the agent is told and allowed, when it is launched for a purpose (the task
+   *  board's writer). */
+  brief?: LaunchBrief;
+  /** The prompt the session starts on (a task the board hands a fresh agent). */
+  prompt?: string;
   cols?: number;
   rows?: number;
 }
@@ -77,6 +82,8 @@ export function launchStandaloneAgent(
   const launch = provider.buildLaunchCommand?.(sessionId, cwd, {
     bypassPermissions: options.bypassPermissions,
     resume: options.resume !== undefined,
+    brief: options.brief,
+    prompt: options.prompt,
   });
   if (!launch) {
     console.error('[Pixel Agents] Terminal: provider.buildLaunchCommand is not implemented');
