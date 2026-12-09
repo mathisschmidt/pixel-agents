@@ -121,7 +121,7 @@ export function RosterPane() {
             <input
               className="chv-card-role"
               value={p.role ?? ''}
-              placeholder="Role"
+              placeholder="+ Role"
               maxLength={MAX_ROLE_LENGTH}
               title="What this character does. An agent wearing it takes the task board's tasks for this role."
               aria-label={`Role for char_${i}`}
