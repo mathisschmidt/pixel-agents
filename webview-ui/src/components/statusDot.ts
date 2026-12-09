@@ -7,4 +7,5 @@ export const STATUS_DOT: Record<TabStatus, string> = {
   working: 'text-accent-bright', // blue — actively running
   attention: 'text-status-permission', // yellow — needs permission or input
   disconnected: 'text-status-error', // red — terminal socket dropped
+  asleep: 'text-text-muted', // grey — no process, its session kept; a press wakes it
 };

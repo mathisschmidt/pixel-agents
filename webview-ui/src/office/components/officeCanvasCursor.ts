@@ -25,8 +25,9 @@ export interface OfficeCursorState {
   getSeatAtTile: (col: number, row: number) => string | null;
   getSeat: (seatId: string) => OfficeCursorSeat | undefined;
   getCharacter: (id: number) => OfficeCursorCharacter | undefined;
-  /** Whether a task board (it opens the board when pressed) covers this tile. */
-  isTaskBoardAt?: (col: number, row: number) => boolean;
+  /** Whether furniture that opens a panel when pressed (the task board, the server rack)
+   *  covers this tile. */
+  opensPanelAt?: (col: number, row: number) => boolean;
 }
 
 export type OfficeCursor = 'pointer' | 'default';
@@ -42,8 +43,8 @@ export function computeNormalModeCursor(state: OfficeCursorState): OfficeCursor 
     return 'pointer';
   }
 
-  // 2b. A task board: pressing it opens the board.
-  if (state.tile && state.isTaskBoardAt?.(state.tile.col, state.tile.row)) {
+  // 2b. Furniture that opens a panel (task board, server rack).
+  if (state.tile && state.opensPanelAt?.(state.tile.col, state.tile.row)) {
     return 'pointer';
   }
 

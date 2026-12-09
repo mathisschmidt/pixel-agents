@@ -24,7 +24,11 @@ import { contextLeft } from '../contextGauge.js';
 import type { OfficeState } from '../engine/officeState.js';
 import { overlayProjection } from '../projection.js';
 import { getCachedSprite } from '../sprites/spriteCache.js';
-import { BUBBLE_PERMISSION_SPRITE, BUBBLE_WAITING_SPRITE } from '../sprites/spriteData.js';
+import {
+  BUBBLE_PERMISSION_SPRITE,
+  BUBBLE_SLEEP_SPRITE,
+  BUBBLE_WAITING_SPRITE,
+} from '../sprites/spriteData.js';
 import type { ToolActivity } from '../types.js';
 import { CharacterState } from '../types.js';
 
@@ -33,6 +37,8 @@ import { CharacterState } from '../types.js';
 // going idle waiting on the user (Notification(idle_prompt)) additionally
 // surfaces this label. Driven by Character.waitingAwaitingInput.
 const WAITING_INPUT_ACTIVITY_TEXT = 'Waiting for input';
+/** An agent whose process the office ended: it wakes for a task or when pressed. */
+const ASLEEP_ACTIVITY_TEXT = 'Asleep';
 
 interface ToolOverlayProps {
   officeState: OfficeState;
@@ -52,7 +58,7 @@ function getActivityText(
   agentId: number,
   agentTools: Record<number, ToolActivity[]>,
   isActive: boolean,
-  bubbleType: 'permission' | 'waiting' | null,
+  bubbleType: 'permission' | 'waiting' | 'sleep' | null,
   waitingAwaitingInput: boolean,
 ): string {
   if (bubbleType === 'permission') return 'Needs approval';
@@ -166,7 +172,11 @@ export function ToolOverlay({
         let bubbleTop: number | null = null;
         if (ch.bubbleType && !(ch.bubbleType === 'waiting' && ch.waitingAwaitingInput)) {
           const cachedBubble = getCachedSprite(
-            ch.bubbleType === 'permission' ? BUBBLE_PERMISSION_SPRITE : BUBBLE_WAITING_SPRITE,
+            ch.bubbleType === 'permission'
+              ? BUBBLE_PERMISSION_SPRITE
+              : ch.bubbleType === 'sleep'
+                ? BUBBLE_SLEEP_SPRITE
+                : BUBBLE_WAITING_SPRITE,
             zoom,
           );
           const bubbleSittingOff = ch.state === CharacterState.TYPE ? BUBBLE_SITTING_OFFSET_PX : 0;
@@ -238,7 +248,9 @@ export function ToolOverlay({
         const hasWaitingBubble = ch.bubbleType === 'waiting';
         const subHasPermission = isSub && ch.bubbleType === 'permission';
         let activityText: string;
-        if (hasWaitingBubble && ch.waitingAwaitingInput) {
+        if (ch.asleep) {
+          activityText = ASLEEP_ACTIVITY_TEXT;
+        } else if (hasWaitingBubble && ch.waitingAwaitingInput) {
           // Idle, waiting on the user -> dedicated label. A finished turn (Stop)
           // shows only the checkmark and falls through to the normal idle text.
           activityText = WAITING_INPUT_ACTIVITY_TEXT;

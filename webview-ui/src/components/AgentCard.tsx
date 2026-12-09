@@ -13,8 +13,9 @@ export interface AgentAppearance {
   repeat: number;
 }
 
-/** Agent activity reflected by the tab's status dot. */
-export type AgentActivity = 'idle' | 'working' | 'attention';
+/** Agent activity reflected by the tab's status dot. `asleep`: the office ended its
+ *  process (standalone); a press wakes it. */
+export type AgentActivity = 'idle' | 'working' | 'attention' | 'asleep';
 
 /** Activity plus the drawer-owned "connection broken" state. */
 export type TabStatus = AgentActivity | 'disconnected';
@@ -65,13 +66,19 @@ export function AgentCard({
     <div
       className={`group relative pointer-events-auto flex items-stretch gap-1 p-1 cursor-pointer border-2 shrink-0 ${CARD_VARIANT[variant]}`}
       onClick={() => onSelect(agentId)}
-      title={`Agent ${agentId}`}
+      title={
+        status === 'asleep' ? `Agent ${agentId} (asleep): press to wake it` : `Agent ${agentId}`
+      }
+      data-asleep={status === 'asleep' || undefined}
     >
-      <CharacterMugShot
-        palette={appearance.palette}
-        repeat={appearance.repeat}
-        cropTop={CARD_MUGSHOT_CROP_TOP_ROW}
-      />
+      {/* Asleep: dimmed, so the bar shows at a glance who is live. */}
+      <span className={`flex ${status === 'asleep' ? 'opacity-50' : ''}`}>
+        <CharacterMugShot
+          palette={appearance.palette}
+          repeat={appearance.repeat}
+          cropTop={CARD_MUGSHOT_CROP_TOP_ROW}
+        />
+      </span>
       {/* Close on top, status dot at the bottom, both centred over the
           same column beside the mug shot. */}
       <div className="flex flex-col items-center justify-between shrink-0">

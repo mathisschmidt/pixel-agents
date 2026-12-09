@@ -77,6 +77,18 @@ _Avoid_: close, delete
 An agent whose transcript has been deleted, so the session it represents no longer exists. The office removes orphaned agents automatically.
 _Avoid_: stale (implies inactivity or age, which never removes an agent), dead, ended
 
+**Asleep**:
+A launched agent whose process the office ended while keeping everything else: its character (dozing in its seat under a Zz), its card, its seat and its session. It falls asleep once it stays done for the sleep delay, when put to sleep from the monitor, or when the server stops with its terminals; it is still there after a restart. Standalone only; an adopted agent never sleeps. Asleep is not a form of inactive: an inactive agent's CLI still runs.
+_Avoid_: killed, stopped, dead, paused, suspended
+
+**Live**:
+An agent whose CLI is running: every agent that is not asleep. The sidebar says Live or Asleep beside each running conversation.
+_Avoid_: online, running (ambiguous with active)
+
+**Wake**:
+Give a sleeping agent a process again: its session is resumed in a new terminal, under the same agent. Pressing it (character, card, conversation) or the monitor wakes it; so does a task for its role, which becomes the resumed session's first prompt.
+_Avoid_: restart, relaunch, revive
+
 ## Task Board
 
 **Task board**:
@@ -95,9 +107,9 @@ _Avoid_: ticket, issue, card (that's how the board draws it), subtask (that's a 
 An agent with a role that is Done takes the oldest To do task its role takes: the office types the task into its terminal as its next prompt. Its next turn end settles the task: Waiting for you when it asked something, Done otherwise.
 _Avoid_: assign, dispatch (fine for the code that does it), claim
 
-**Wake**:
-Launch an agent for a task whose role no agent in the office has: it wears the first character with that role, and its session starts on the task. One agent per role; closing an agent never wakes its replacement.
-_Avoid_: spawn (that's the character-level visual event), auto-launch
+**Staff a role**:
+What the task board does for a To do task whose role no live agent has: wake a sleeping agent with that role, else launch one wearing the first character with that role, its session starting on the task. One agent per role; closing an agent never brings in a replacement.
+_Avoid_: spawn, auto-launch
 
 **Task writer**:
 An agent launched from the board to turn what the user says into tasks, through the task command (`pixel-agents-task.js add`). An ordinary agent in every other way.
@@ -174,6 +186,10 @@ The small bar under an agent's activity label showing how full its context windo
 _Avoid_: fuel gauge, health bar, token gauge (tokens are the unit, context is the thing)
 
 ## Office & Layout
+
+**Monitor**:
+The panel opened by pressing a server rack in the office: every agent of every project, live or asleep, with its process's CPU and memory, how long it has run and its tokens (biggest user first), and every project's tokens, today and in all. Tokens are counted from the transcripts; the counts are kept between runs.
+_Avoid_: dashboard, task manager, stats
 
 **Office**:
 The whole simulated world: the layout plus its inhabitants — characters and pets — and their live state.

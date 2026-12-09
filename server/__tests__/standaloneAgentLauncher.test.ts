@@ -3,14 +3,22 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { StateAdapter } from '../../core/src/adapter.js';
 import type { HookProvider } from '../../core/src/provider.js';
+import type { PersistedAgent } from '../../core/src/schemas.js';
 import { AgentRuntime } from '../src/agentRuntime.js';
 import { AgentStateStore } from '../src/agentStateStore.js';
 import { JSONL_POLL_INTERVAL_MS } from '../src/constants.js';
 import { claudeProvider } from '../src/providers/hook/claude/claude.js';
 import type { IPty, PtyModule, PtySpawnOptions } from '../src/terminal/ptyModule.js';
 import { PtySessionManager } from '../src/terminal/ptySessionManager.js';
-import { launchStandaloneAgent } from '../src/terminal/standaloneAgentLauncher.js';
+import {
+  launchStandaloneAgent,
+  putAgentToSleep,
+  restoreSleepingAgents,
+  sleepForShutdown,
+  wakeAgent,
+} from '../src/terminal/standaloneAgentLauncher.js';
 import { sessionMarkersUnset } from '../src/terminal/terminalEnv.js';
 
 /**
@@ -370,5 +378,117 @@ describe('launchStandaloneAgent', () => {
 
     expect(runtime.jsonlPollTimers.has(id)).toBe(false);
     expect(runtime.pollingTimers.has(id)).toBe(false);
+  });
+  // ── Asleep: the process ends, the agent stays ────────────────
+
+  /** Agents persisted in memory, as the state file would hold them. */
+  function memoryState(initial: PersistedAgent[] = []): () => PersistedAgent[] {
+    let saved = initial;
+    store.setAdapter({
+      saveAgents: (agents: PersistedAgent[]) => {
+        saved = agents;
+      },
+      loadAgents: () => saved,
+    } as unknown as StateAdapter);
+    return () => saved;
+  }
+
+  function deps(harness: PtyHarness) {
+    return { store, runtime, ptyManager: harness.manager, provider: provider() };
+  }
+
+  it('puts an agent to sleep: its process ends, its character, session and card stay', () => {
+    const saved = memoryState();
+    const harness = workingPtyManager();
+    const id = launch(harness, { directoryPath: tempDir, palette: 2 })!;
+    const sessionId = store.get(id)!.sessionId;
+
+    expect(putAgentToSleep(deps(harness), id)).toBe(true);
+    harness.spawned[0].exit(0); // the ended process reports its exit
+
+    expect(store.get(id)).toMatchObject({ asleep: true, sessionId, palette: 2, cwd: tempDir });
+    expect(harness.manager.has(id)).toBe(false);
+    expect(broadcasts).toContainEqual({ type: 'agentAsleep', id, asleep: true });
+    expect(broadcasts.some((m) => m.type === 'agentClosed')).toBe(false);
+    expect(saved().find((a) => a.id === id)).toMatchObject({ asleep: true, cwd: tempDir });
+    // Asleep already, or never ours: nothing to do.
+    expect(putAgentToSleep(deps(harness), id)).toBe(false);
+    expect(putAgentToSleep(deps(harness), 99)).toBe(false);
+  });
+
+  it('wakes a sleeping agent: its session resumed in a new terminal, starting on the task', () => {
+    memoryState();
+    const harness = workingPtyManager();
+    const id = launch(harness, { directoryPath: tempDir })!;
+    const sessionId = store.get(id)!.sessionId;
+    fs.writeFileSync(store.get(id)!.jsonlFile, '{"type":"user"}\n');
+    putAgentToSleep(deps(harness), id);
+    broadcasts.length = 0;
+
+    expect(wakeAgent(deps(harness), id, { prompt: 'Review the login PR' })).toBe(true);
+
+    expect(harness.spawnArgs[1].args).toEqual(['--resume', sessionId, 'Review the login PR']);
+    expect(harness.spawnArgs[1].options.cwd).toBe(tempDir);
+    expect(store.get(id)?.asleep).toBe(false);
+    expect(store.get(id)?.fileOffset).toBe(fs.statSync(store.get(id)!.jsonlFile).size);
+    expect(harness.manager.has(id)).toBe(true);
+    expect(broadcasts).toContainEqual({ type: 'agentAsleep', id, asleep: false });
+    expect(broadcasts).toContainEqual({ type: 'terminalSessionOpened', agentId: id });
+    expect(wakeAgent(deps(harness), id)).toBe(false); // awake already
+
+    // Its new process ending closes it as usual.
+    harness.spawned[1].exit(0);
+    expect(store.has(id)).toBe(false);
+  });
+
+  it('a slept terminal ending late does not close the woken agent', () => {
+    memoryState();
+    const harness = workingPtyManager();
+    const id = launch(harness, { directoryPath: tempDir })!;
+    putAgentToSleep(deps(harness), id);
+    wakeAgent(deps(harness), id);
+
+    harness.spawned[0].exit(0); // the first process's exit arrives after the wake
+
+    expect(store.has(id)).toBe(true);
+    expect(harness.manager.has(id)).toBe(true);
+  });
+
+  it('brings back the agents that were asleep when the server stopped, asleep', () => {
+    const asleep = {
+      id: 4,
+      sessionId: '0b8a701c-400d-41ea-801f-40de5e070a8d',
+      jsonlFile: path.join(projectDir, 'x.jsonl'),
+      projectDir,
+      cwd: tempDir,
+      palette: 1,
+      asleep: true,
+    } as PersistedAgent;
+    const awake = { ...asleep, id: 5, sessionId: 'other', asleep: undefined } as PersistedAgent;
+    memoryState([asleep, awake]);
+    const harness = workingPtyManager();
+
+    expect(restoreSleepingAgents(deps(harness))).toEqual([4]);
+
+    expect(store.get(4)).toMatchObject({
+      asleep: true,
+      cwd: tempDir,
+      palette: 1,
+      isExternal: false,
+    });
+    expect(store.has(5)).toBe(false); // an awake one died with the server
+    expect(store.nextAgentId.current).toBe(5);
+    expect(wakeAgent(deps(harness), 4)).toBe(true);
+    expect(harness.spawnArgs[0].args).toEqual(['--resume', asleep.sessionId]);
+  });
+
+  it('every running agent falls asleep when the server stops with its terminals', () => {
+    const saved = memoryState();
+    const harness = workingPtyManager();
+    const id = launch(harness, { directoryPath: tempDir })!;
+
+    sleepForShutdown(deps(harness));
+
+    expect(saved().find((a) => a.id === id)?.asleep).toBe(true);
   });
 });

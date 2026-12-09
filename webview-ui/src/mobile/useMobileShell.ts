@@ -29,6 +29,8 @@ interface MobileShellInputs {
   drawer: TerminalDrawerController;
   focusedAgentId: number | null;
   launchAgent: (directory: Directory, palette?: number) => void;
+  /** Wake a sleeping agent (its terminal then opens like a launch's); false when awake. */
+  wakeAgent?: (agentId: number) => boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ export function useMobileShell({
   drawer,
   focusedAgentId,
   launchAgent,
+  wakeAgent,
 }: MobileShellInputs): MobileShellController {
   const [view, setView] = useState<MobileView>('office');
   const { reveal } = drawer;
@@ -76,7 +79,7 @@ export function useMobileShell({
       if (view === 'terminal') {
         os.selectAndFollow(agentId);
         if (hasTerminal) reveal(agentId);
-        else setView('office');
+        else if (!wakeAgent?.(agentId)) setView('office');
         return;
       }
       if (os.selectedAgentId === agentId && hasTerminal) {
@@ -84,21 +87,26 @@ export function useMobileShell({
         setView('terminal');
         return;
       }
+      // A repeat tap on a sleeping agent wakes it (App slides over once its terminal opens).
+      if (os.selectedAgentId === agentId && wakeAgent?.(agentId)) return;
       os.selectAndFollow(agentId);
       // Pre-select the pane (and the card highlight) without leaving the office.
       reveal(agentId);
     },
-    [getOfficeState, terminalAgentIds, view, reveal],
+    [getOfficeState, terminalAgentIds, view, reveal, wakeAgent],
   );
 
   const openAgent = useCallback(
     (agentId: number) => {
       getOfficeState().selectAndFollow(agentId);
-      if (!terminalAgentIds.includes(agentId)) return;
+      if (!terminalAgentIds.includes(agentId)) {
+        wakeAgent?.(agentId);
+        return;
+      }
       reveal(agentId);
       setView('terminal');
     },
-    [getOfficeState, terminalAgentIds, reveal],
+    [getOfficeState, terminalAgentIds, reveal, wakeAgent],
   );
 
   return {

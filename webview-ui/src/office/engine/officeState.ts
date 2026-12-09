@@ -1,5 +1,6 @@
 import { chooseLook } from '../../../../core/src/paletteUtils.js';
 import {
+  ASLEEP_EYES_SHUT_SEC,
   CHARACTER_HIT_HALF_WIDTH,
   CHARACTER_HIT_HEIGHT,
   CHARACTER_SITTING_OFFSET_PX,
@@ -906,6 +907,24 @@ export class OfficeState {
     return this.subagentIdMap.get(`${parentAgentId}:${parentToolId}`) ?? null;
   }
 
+  /** Asleep: not working, no other bubble, a Zz over it; it goes to its seat and stays
+   *  (characters.ts). Awake: back to the usual rest, standing up when it likes. */
+  setAgentAsleep(id: number, asleep: boolean): void {
+    const ch = this.characters.get(id);
+    if (!ch || (ch.asleep ?? false) === asleep) return;
+    ch.asleep = asleep;
+    if (asleep) {
+      ch.isActive = false;
+      ch.bubbleType = 'sleep';
+      ch.bubbleTimer = 0;
+      ch.waitingAwaitingInput = false;
+      ch.seatTimer = 0;
+    } else if (ch.bubbleType === 'sleep') {
+      ch.bubbleType = null;
+    }
+    this.rebuildFurnitureInstances();
+  }
+
   setAgentActive(id: number, active: boolean): void {
     const ch = this.characters.get(id);
     if (ch) {
@@ -1002,7 +1021,7 @@ export class OfficeState {
 
   showWaitingBubble(id: number, awaitingInput = false): void {
     const ch = this.characters.get(id);
-    if (ch) {
+    if (ch && !ch.asleep) {
       ch.bubbleType = 'waiting';
       ch.waitingAwaitingInput = awaitingInput;
       ch.bubbleTimer = WAITING_BUBBLE_DURATION_SEC;
@@ -1211,7 +1230,9 @@ export class OfficeState {
 
     const toDelete: number[] = [];
     for (const ch of this.characters.values()) {
-      tickBlink(ch, dt, ch.state === CharacterState.TYPE);
+      // Asleep: its eyes stay shut (opening within a blink of waking).
+      if (ch.asleep) ch.blinkShut = Math.max(ch.blinkShut, ASLEEP_EYES_SHUT_SEC);
+      else tickBlink(ch, dt, ch.state === CharacterState.TYPE);
       const effect = advanceMatrixEffect(ch, dt);
       if (effect !== 'none') {
         if (effect === 'despawned') toDelete.push(ch.id);

@@ -28,6 +28,7 @@ import {
   readConfig,
 } from './configPersistence.js';
 import {
+  DEFAULT_SLEEP_AFTER_MINUTES,
   MAX_PORT,
   MIN_PORT,
   PTY_HOST_SCRIPT,
@@ -36,6 +37,7 @@ import {
 } from './constants.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { hostDirectory } from './hostDirectory.js';
+import { AgentMonitor } from './monitor/monitor.js';
 import {
   claudeProvider,
   copyHookScript,
@@ -46,6 +48,7 @@ import { PixelAgentsServer } from './server.js';
 import { watchTasks } from './taskBoard/taskBoard.js';
 import { TaskDispatcher } from './taskBoard/taskDispatcher.js';
 import { terminalTaskDelivery } from './taskBoard/terminalTaskDelivery.js';
+import { AgentSleepScheduler } from './terminal/agentSleep.js';
 import {
   defaultPtyHostSocket,
   ptyHostLogFile,
@@ -53,7 +56,12 @@ import {
 } from './terminal/ptyHostProtocol.js';
 import { PtySessionManager } from './terminal/ptySessionManager.js';
 import { RemotePtySessions, startPtyHostProcess } from './terminal/remotePtySessions.js';
-import { reattachTerminalAgents } from './terminal/standaloneAgentLauncher.js';
+import {
+  putAgentToSleep,
+  reattachTerminalAgents,
+  restoreSleepingAgents,
+  sleepForShutdown,
+} from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
 import { isLoopbackHost, normalizeHostname } from './wsAuth.js';
 
@@ -78,6 +86,9 @@ export interface CliArgs {
   ptyHost: boolean;
   /** --pty-host-socket: where that process listens (default under ~/.pixel-agents). */
   ptyHostSocket?: string;
+  /** --sleep-after <minutes>: how long an agent stays Done before its process is ended
+   *  (it sleeps; its session stays). 0 = never. */
+  sleepAfterMinutes: number;
 }
 
 /** Thrown by parseArgs on an invalid --port. Kept separate from process.exit so
@@ -92,6 +103,7 @@ export function parseArgs(argv: string[]): CliArgs {
     allowedHosts: [],
     rotateToken: false,
     ptyHost: false,
+    sleepAfterMinutes: DEFAULT_SLEEP_AFTER_MINUTES,
   };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--port' || argv[i] === '-p') {
@@ -136,6 +148,16 @@ export function parseArgs(argv: string[]): CliArgs {
       args.ptyHost = true;
       args.ptyHostSocket = path.resolve(raw);
       i++;
+    } else if (argv[i] === '--sleep-after') {
+      const raw = argv[i + 1];
+      const minutes = Number(raw);
+      if (raw === undefined || !Number.isFinite(minutes) || minutes < 0) {
+        throw new CliArgsError(
+          `Invalid --sleep-after "${raw ?? ''}": expected minutes (0 = agents never sleep).`,
+        );
+      }
+      args.sleepAfterMinutes = minutes;
+      i++;
     } else if (argv[i] === '--help') {
       console.log(`Usage: pixel-agents [options]
 
@@ -154,6 +176,10 @@ Options:
                         (e.g. to update it) leaves agents running
   --pty-host-socket <path>
                         That process's socket (implies --pty-host)
+  --sleep-after <minutes>
+                        Put an agent to sleep once it stays Done this long: its
+                        process ends, its session stays, and it wakes for a task
+                        or when pressed (default: ${DEFAULT_SLEEP_AFTER_MINUTES}; 0 = never)
   --help                Show this help message`);
       process.exit(0);
     }
@@ -341,6 +367,22 @@ async function main(): Promise<void> {
       console.log(`[Pixel Agents] Reattached ${reattached.length} running agent(s)`);
     }
 
+    // Agents that were asleep when the last server stopped: back in the office, asleep.
+    const launchDeps = { store, runtime, ptyManager, provider: claudeProvider };
+    const sleeping = restoreSleepingAgents(launchDeps);
+    if (sleeping.length > 0) {
+      console.log(`[Pixel Agents] ${sleeping.length} agent(s) back asleep`);
+    }
+    // The monitor: every agent's process and tokens, every project's tokens.
+    const monitor = new AgentMonitor(store, claudeProvider, () => ptyManager);
+    // Idle agents fall asleep: their process ends, their session stays.
+    const sleepScheduler = new AgentSleepScheduler(
+      store,
+      (id) => putAgentToSleep(launchDeps, id),
+      (id) => ptyManager.has(id),
+      args.sleepAfterMinutes * 60_000,
+    );
+
     // The task board hands its tasks to the agents whose characters have the role, typing
     // them into their terminals, and wakes an agent for a role nobody in the office has.
     const taskDispatcher = new TaskDispatcher(
@@ -446,6 +488,7 @@ async function main(): Promise<void> {
       onSetHooksEnabled,
       onReloadAssets,
       ptyManager,
+      monitor,
       packageRoot,
       allowedHosts: args.allowedHosts,
       rotateToken: args.rotateToken,
@@ -543,13 +586,15 @@ async function main(): Promise<void> {
       // tasks stay with them; the next server hands them back if they're gone for good.
       taskDispatcher.dispose();
       tasksWatcher.dispose();
+      sleepScheduler.dispose();
+      monitor.dispose();
+      // In process, every agent falls asleep with its terminal: the saved list keeps them,
+      // and the next server brings them back asleep, ready to wake. With the PTY host they
+      // keep running, for the next server to reattach.
+      if (!args.ptyHost) sleepForShutdown(launchDeps);
       await ptyManager.shutdown();
       characterProfilesWatcher.dispose();
-      // With the PTY host, stop, not dispose: the saved list keeps whoever is
-      // still running, for the next server to reattach. In process, dispose:
-      // every terminal is gone, and the next server starts with no agents.
-      if (args.ptyHost) runtime.stop();
-      else runtime.dispose();
+      runtime.stop();
       server.stop();
       process.exit(0);
     }

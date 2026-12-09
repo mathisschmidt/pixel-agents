@@ -25,9 +25,17 @@ function setup(roles: Record<number, string>, opts: { launch?: boolean } = {}) {
   const store = new AgentStateStore();
   const delivered: { id: number; prompt: string }[] = [];
   const launched: { palette: number; prompt: string }[] = [];
+  const woken: { id: number; prompt: string }[] = [];
   let nextId = 50;
   const delivery: TaskDelivery = {
-    canDeliver: (id) => store.has(id),
+    canDeliver: (id) => store.has(id) && !store.get(id)!.asleep,
+    isAsleep: (id) => store.get(id)?.asleep === true,
+    wake: (id, prompt) => {
+      woken.push({ id, prompt });
+      store.get(id)!.asleep = false;
+      store.broadcast({ type: 'agentAsleep', id, asleep: false });
+      return true;
+    },
     deliver: (id, prompt) => delivered.push({ id, prompt }),
     launch: opts.launch
       ? (palette, prompt) => {
@@ -49,7 +57,7 @@ function setup(roles: Record<number, string>, opts: { launch?: boolean } = {}) {
     store.broadcast({ type: 'agentStatus', id, status, awaitingInput });
   const add = (title: string, role?: string) =>
     addTask((m) => store.broadcast(m), { title, role })!;
-  return { store, dispatcher, delivered, launched, status, add };
+  return { store, dispatcher, delivered, launched, woken, status, add };
 }
 
 const stateOf = (id: string) => getTasks().find((t) => t.id === id);
@@ -154,6 +162,44 @@ describe('TaskDispatcher', () => {
     expect(stateOf(first.id)).toMatchObject({ state: 'doing', agentId: 50 });
     expect(stateOf(second.id)?.state).toBe('todo'); // waits for that agent
     dispatcher.dispose();
+  });
+
+  it('wakes a sleeping agent of the role before launching a new one, on the task', async () => {
+    const { store, delivered, launched, woken, status, add } = setup(
+      { 1: 'reviewer' },
+      { launch: true },
+    );
+    agent(store, 1);
+    store.get(1)!.asleep = true;
+    const task = add('Review the login PR', 'reviewer');
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(woken).toHaveLength(1);
+    expect(woken[0].id).toBe(1);
+    expect(woken[0].prompt).toContain('Review the login PR');
+    expect(launched).toEqual([]);
+    expect(stateOf(task.id)).toMatchObject({ state: 'doing', agentId: 1 });
+
+    // The resumed session starts on it: no paste on top once its CLI is up.
+    await vi.advanceTimersByTimeAsync(BOOT * 2);
+    expect(delivered).toEqual([]);
+    status(1, 'active');
+    status(1, 'waiting');
+    expect(stateOf(task.id)?.state).toBe('done');
+  });
+
+  it('a woken agent picks up the next task of its role once up', async () => {
+    const { store, delivered, status, add } = setup({ 1: 'reviewer' });
+    agent(store, 1);
+    status(1, 'waiting');
+    store.get(1)!.asleep = true;
+    store.broadcast({ type: 'agentAsleep', id: 1, asleep: true });
+    store.get(1)!.asleep = false;
+    store.broadcast({ type: 'agentAsleep', id: 1, asleep: false }); // pressed awake
+    add('Second review', 'reviewer');
+
+    await vi.advanceTimersByTimeAsync(BOOT);
+    expect(delivered.map((d) => d.id)).toEqual([1]);
   });
 
   it('pastes a task so a newline never submits it early', () => {

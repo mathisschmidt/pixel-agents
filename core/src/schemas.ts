@@ -38,6 +38,11 @@ export interface PersistedAgent {
   /** Pre-`backgroundSpawns` form (tool ids only), written by releases up to
    *  v1.5.x. Read on restore; never written. */
   backgroundAgentToolIds?: string[];
+  /** The directory its process was launched in (standalone): where it resumes. */
+  cwd?: string;
+  /** Asleep when the server stopped (or put to sleep before): restored asleep, with no
+   *  process, and woken by resuming its session. */
+  asleep?: boolean;
   /** Preferred character palette (0-5). Persisted so colors stay stable
    *  across server restarts; assignPaletteIfNeeded is a no-op on restore. */
   palette?: number;

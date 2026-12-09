@@ -131,6 +131,9 @@ components:
         - $ref: '#/components/schemas/ConversationSearchResults'
         # Task board
         - $ref: '#/components/schemas/TasksLoaded'
+        # Agents asleep, and the monitor
+        - $ref: '#/components/schemas/AgentAsleep'
+        - $ref: '#/components/schemas/MonitorSnapshot'
         # Terminal (standalone embedded terminal control plane)
         - $ref: '#/components/schemas/TerminalAvailability'
         - $ref: '#/components/schemas/TerminalSessionOpened'
@@ -178,6 +181,9 @@ components:
         - $ref: '#/components/schemas/UpdateTask'
         - $ref: '#/components/schemas/RemoveTask'
         - $ref: '#/components/schemas/LaunchTaskWriter'
+        - $ref: '#/components/schemas/WakeAgent'
+        - $ref: '#/components/schemas/SleepAgent'
+        - $ref: '#/components/schemas/RequestMonitor'
         - $ref: '#/components/schemas/RequestDiagnostics'
       discriminator: type
 
@@ -918,6 +924,50 @@ components:
             type: array
             items:
               type: string
+
+    AgentAsleep:
+      description: |
+        An agent fell asleep or woke up. Asleep: the office ended its process to free the
+        machine after it stayed Done a while (or on request); its character, card and session
+        stay, and it wakes by resuming the session in a new process (for a task of its role,
+        or when the user presses it). Sent on change, and on `webviewReady` for every
+        sleeping agent.
+      type: object
+      additionalProperties: false
+      required: [type, id, asleep]
+      properties:
+        type:
+          const: agentAsleep
+        id:
+          type: integer
+        asleep:
+          type: boolean
+
+    MonitorSnapshot:
+      description: |
+        What the monitor shows, sampled when asked (`requestMonitor`), to the asker only:
+        every agent of the office, live or asleep, with its process's CPU and memory and its
+        session's tokens; every project (Directory) with the tokens its sessions used; the
+        host's own numbers.
+      type: object
+      additionalProperties: false
+      required: [type, sampledAt, host, agents, projects]
+      properties:
+        type:
+          const: monitorSnapshot
+        sampledAt:
+          type: number
+          description: When it was taken (ms since the epoch).
+        host:
+          $ref: '#/components/schemas/MonitorHost'
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonitorAgent'
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonitorProject'
 
     TasksLoaded:
       description: |
@@ -1801,6 +1851,39 @@ components:
           type: string
           description: Path of the Directory to launch into. Absent, the server's own.
 
+    WakeAgent:
+      description: >-
+        Wake a sleeping agent (standalone): its session resumes in a new terminal.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: wakeAgent
+        id:
+          type: integer
+
+    SleepAgent:
+      description: >-
+        Put an agent to sleep now (standalone): its process ends, its session stays.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: sleepAgent
+        id:
+          type: integer
+
+    RequestMonitor:
+      description: Ask for a monitor snapshot (answered to this client with monitorSnapshot).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: requestMonitor
+
     RequestDiagnostics:
       description: Request agent connection diagnostics (server responds with agentDiagnostics).
       type: object
@@ -1811,6 +1894,123 @@ components:
           const: requestDiagnostics
 
     # ── Supporting schemas ─────────────────────────────────────────
+
+    MonitorHost:
+      description: The host the office runs on.
+      type: object
+      additionalProperties: false
+      required: [platform, cpuCount, totalMemoryBytes, freeMemoryBytes, loadAverage, serverMemoryBytes, processStats]
+      properties:
+        platform:
+          type: string
+        cpuCount:
+          type: integer
+        totalMemoryBytes:
+          type: number
+        freeMemoryBytes:
+          type: number
+        loadAverage:
+          type: number
+          description: One-minute load average (0 where the platform has none).
+        serverMemoryBytes:
+          type: number
+          description: The Pixel Agents server's own resident memory.
+        processStats:
+          type: boolean
+          description: Whether agents' CPU and memory could be read on this platform.
+
+    MonitorAgent:
+      description: One agent as the monitor shows it.
+      type: object
+      additionalProperties: false
+      required: [id, name, state, live, managed, tokens]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        palette:
+          type: integer
+        repeat:
+          type: integer
+        directoryName:
+          type: string
+        role:
+          type: string
+        state:
+          $ref: '#/components/schemas/MonitorAgentState'
+        live:
+          type: boolean
+          description: Its CLI is running (not asleep).
+        managed:
+          type: boolean
+          description: >-
+            The office runs its process (it can sleep and wake, and its CPU and memory are
+            measured); false for a session the office only watches.
+        pid:
+          type: integer
+        cpuPercent:
+          type: number
+          description: Its process tree's CPU since the previous sample (100 = one core).
+        memoryBytes:
+          type: number
+          description: Its process tree's resident memory.
+        startedAt:
+          type: number
+          description: When its current process started (ms since the epoch).
+        taskTitle:
+          type: string
+          description: The task board task it is working on.
+        contextTokens:
+          type: number
+        maxContextTokens:
+          type: number
+        tokens:
+          $ref: '#/components/schemas/TokenTotals'
+
+    MonitorAgentState:
+      description: |
+        `working` / `idle` (Done) / `waiting` (for the user's answer) / `permission`: a live
+        agent. `asleep`: no process, its session kept.
+      type: string
+      enum: [working, idle, waiting, permission, asleep]
+
+    MonitorProject:
+      description: One project (Directory) and what its sessions used.
+      type: object
+      additionalProperties: false
+      required: [name, path, sessions, liveAgents, asleepAgents, tokens, tokensToday]
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        sessions:
+          type: integer
+          description: Its transcripts on disk.
+        liveAgents:
+          type: integer
+        asleepAgents:
+          type: integer
+        tokens:
+          $ref: '#/components/schemas/TokenTotals'
+        tokensToday:
+          $ref: '#/components/schemas/TokenTotals'
+
+    TokenTotals:
+      description: Tokens a session (or several) used, as its transcript records them.
+      type: object
+      additionalProperties: false
+      required: [input, output, cacheRead, cacheCreation]
+      properties:
+        input:
+          type: number
+        output:
+          type: number
+        cacheRead:
+          type: number
+        cacheCreation:
+          type: number
 
     Task:
       description: |

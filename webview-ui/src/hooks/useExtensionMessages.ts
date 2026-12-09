@@ -5,6 +5,7 @@ import { handleCastMessage } from '../characters/castMessages.js';
 import { castStore } from '../characters/castStore.js';
 import { startOfficeSync } from '../characters/officeSprites.js';
 import { cardOrderOf } from '../components/cardBar.js';
+import { handleMonitorMessage } from '../monitor/monitorStore.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
 import { clearAgentContextUsed, setAgentContextUsed } from '../office/contextGauge.js';
 import type { ExistingAgentMeta, PendingAgent } from '../office/engine/existingAgents.js';
@@ -355,6 +356,7 @@ export function useExtensionMessages(
       if (handleCastMessage(msg, os)) return;
       // The task board (tasks/taskStore.ts).
       if (handleTaskMessage(msg)) return;
+      if (handleMonitorMessage(msg)) return;
 
       if (msg.type === 'providerCapabilities') {
         setProviderCapabilities({
@@ -636,6 +638,15 @@ export function useExtensionMessages(
           os.showWaitingBubble(id, msg.awaitingInput === true);
           playDoneSound();
         }
+      } else if (msg.type === 'agentAsleep') {
+        // Asleep: its process ended, its session kept (grey dot, Zz). Woken: idle until its
+        // first turn says otherwise.
+        const id = msg.id as number;
+        const asleep = msg.asleep === true;
+        markSeenActivity(id);
+        setAgentStatuses((prev) => ({ ...prev, [id]: asleep ? 'asleep' : 'waiting' }));
+        if (asleep) setAgentTools((prev) => omitKey(prev, id));
+        os.setAgentAsleep(id, asleep);
       } else if (msg.type === 'agentToolPermission') {
         const id = msg.id as number;
         setAgentTools((prev) => {

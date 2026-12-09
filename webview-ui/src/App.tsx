@@ -19,7 +19,11 @@ import { Tooltip } from './components/Tooltip.js';
 import { Modal } from './components/ui/Modal.js';
 import { VersionIndicator } from './components/VersionIndicator.js';
 import { MobileZoomLevel, ZoomControls } from './components/ZoomControls.js';
-import { CONVERSATION_SIDEBAR_WIDTH_PX, OFFICE_CANVAS_TEST_ID } from './constants.js';
+import {
+  CONVERSATION_SIDEBAR_WIDTH_PX,
+  type FurniturePanel,
+  OFFICE_CANVAS_TEST_ID,
+} from './constants.js';
 import type { ConversationSearchScope } from './conversations/ConversationList.js';
 import { ConversationSearch } from './conversations/ConversationSearch.js';
 import { ConversationSidebar } from './conversations/ConversationSidebar.js';
@@ -34,10 +38,12 @@ import { useKeyboardViewport } from './hooks/useKeyboardViewport.js';
 import { useLaunchActions } from './hooks/useLaunchActions.js';
 import { popClass, usePresence } from './hooks/usePresence.js';
 import { useTerminalDrawer } from './hooks/useTerminalDrawer.js';
+import { wakeIfAsleep } from './hooks/wakeAgent.js';
 import { MobileMenu, MobileMenuButton } from './mobile/MobileMenu.js';
 import { MobileShell } from './mobile/MobileShell.js';
 import { useMobileMenu } from './mobile/useMobileMenu.js';
 import { useMobileShell } from './mobile/useMobileShell.js';
+import { MonitorModal } from './monitor/MonitorModal.js';
 import { MusicPlayer } from './music/MusicPlayer.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
@@ -152,8 +158,13 @@ function App() {
   // The phone menu (recent conversations + Settings).
   const menu = useMobileMenu();
   const [isCharactersOpen, setIsCharactersOpen] = useState(false);
-  // The task board, opened by pressing a task board in the office.
+  // The task board and the monitor, opened by pressing their furniture in the office.
   const [isTaskBoardOpen, setIsTaskBoardOpen] = useState(false);
+  const [isMonitorOpen, setIsMonitorOpen] = useState(false);
+  const openPanel = useCallback((panel: FurniturePanel) => {
+    if (panel === 'taskBoard') setIsTaskBoardOpen(true);
+    else setIsMonitorOpen(true);
+  }, []);
   const openCharacters = useCallback(() => {
     setIsSettingsOpen(false);
     setIsCharactersOpen(true);
@@ -195,12 +206,17 @@ function App() {
   const { launch: launchIntoDirectory, resume: resumeAndFocus } = useLaunchActions(
     terminalDrawer.expectLaunch,
   );
+  const wakeFromPhone = useCallback(
+    (agentId: number) => wakeIfAsleep(getOfficeState(), agentId, terminalDrawer.expectLaunch),
+    [terminalDrawer.expectLaunch],
+  );
   const mobileShell = useMobileShell({
     getOfficeState,
     terminalAgentIds,
     drawer: terminalDrawer,
     focusedAgentId,
     launchAgent: launchIntoDirectory,
+    wakeAgent: wakeFromPhone,
   });
 
   // A launched or resumed agent comes in focused: once its terminal opens (the
@@ -380,7 +396,7 @@ function App() {
     transport.send({ type: 'closeAgent', id });
   }, []);
 
-  const { reveal: revealTerminal } = terminalDrawer;
+  const { reveal: revealTerminal, expectLaunch } = terminalDrawer;
   const handleClick = useCallback(
     (agentId: number) => {
       // If clicked agent is a sub-agent, focus the parent's terminal instead
@@ -395,12 +411,14 @@ function App() {
       const leadId = os.characters.get(focusId)?.leadAgentId;
       const terminalId =
         leadId !== undefined && !terminalAgentIds.includes(focusId) ? leadId : focusId;
+      // Asleep: the press wakes it; its terminal opens like a launch's.
+      if (wakeIfAsleep(os, terminalId, expectLaunch)) return;
       if (terminalAgentIds.includes(terminalId)) {
         revealTerminal(terminalId);
         if (isMobile) showMobileTerminal();
       }
     },
-    [terminalAgentIds, isMobile, revealTerminal, showMobileTerminal],
+    [terminalAgentIds, isMobile, revealTerminal, showMobileTerminal, expectLaunch],
   );
 
   // Desktop card click. A card with a terminal pane is its tab: show that
@@ -415,10 +433,11 @@ function App() {
         selectTerminal(agentId);
         return;
       }
-      transport.send({ type: 'focusAgent', id: agentId });
       getOfficeState().selectAndFollow(agentId);
+      if (wakeIfAsleep(getOfficeState(), agentId, expectLaunch)) return;
+      transport.send({ type: 'focusAgent', id: agentId });
     },
-    [terminalAgentIds, selectTerminal],
+    [terminalAgentIds, selectTerminal, expectLaunch],
   );
 
   // A running conversation pressed in the desktop sidebar: its agent, as its
@@ -547,7 +566,7 @@ function App() {
       <OfficeCanvas
         officeState={officeState}
         onClick={handleClick}
-        onOpenTaskBoard={() => setIsTaskBoardOpen(true)}
+        onOpenPanel={openPanel}
         isEditMode={editor.isEditMode}
         editorState={editorState}
         onEditorTileAction={editor.handleEditorTileAction}
@@ -971,6 +990,12 @@ function App() {
       {isCharactersOpen && !officeReadOnly && (
         <CharactersView phone={isMobile} onClose={closeCharacters} />
       )}
+
+      <MonitorModal
+        isOpen={isMonitorOpen}
+        onClose={() => setIsMonitorOpen(false)}
+        readOnly={officeReadOnly}
+      />
 
       <TaskBoardModal
         isOpen={isTaskBoardOpen}

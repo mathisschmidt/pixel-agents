@@ -37,6 +37,7 @@ import {
 import { collectDirectorySuggestions } from './directorySuggestions.js';
 import { hostDirectory } from './hostDirectory.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
+import type { AgentMonitor } from './monitor/monitor.js';
 import { getPaletteCount } from './paletteAssigner.js';
 import type { ConsentEffects } from './providers/hook/consentExecutor.js';
 import { applyConsentChoice } from './providers/hook/consentExecutor.js';
@@ -45,7 +46,11 @@ import { claudeProvider, hookProviderById, hookProviders } from './providers/ind
 import { recentCharactersMessage, recordCharacterUse } from './recentCharacters.js';
 import { handleTaskClientMessage, tasksLoadedMessage } from './taskBoard/taskBoard.js';
 import { taskWriterBrief } from './taskBoard/taskWriter.js';
-import { launchStandaloneAgent } from './terminal/standaloneAgentLauncher.js';
+import {
+  launchStandaloneAgent,
+  putAgentToSleep,
+  wakeAgent,
+} from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
 import { applyUsageBridgeChoice, usageSnapshotMessages } from './usageLimits.js';
 
@@ -98,6 +103,8 @@ export interface ClientMessageContext {
   /** PTY terminals for standalone-launched agents. Absent in VS Code embedded
    *  mode, where the editor owns terminal lifecycle. */
   ptyManager?: TerminalSessions;
+  /** The monitor (standalone): snapshots of every agent and project. */
+  monitor?: AgentMonitor;
 }
 
 // ── Setting key constants (mirror adapters/vscode/constants.ts) ──
@@ -221,6 +228,28 @@ export function handleClientMessage(
           brief: taskWriterBrief(ctx.packageRoot),
         },
       );
+      break;
+    }
+
+    case 'wakeAgent':
+    case 'sleepAgent': {
+      // Standalone: only agents whose process this server runs sleep and wake.
+      if (!runtime || !ctx.ptyManager || typeof msg.id !== 'number') break;
+      const deps = { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider };
+      if (msg.type === 'sleepAgent') putAgentToSleep(deps, msg.id);
+      else
+        wakeAgent(deps, msg.id, {
+          bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
+        });
+      break;
+    }
+
+    case 'requestMonitor': {
+      if (!ctx.monitor) break;
+      void ctx.monitor
+        .snapshot(listDirectories(shownHostDirectoriesFor(ctx)))
+        .then((snapshot) => send({ ...snapshot }))
+        .catch((err: unknown) => console.error('[Pixel Agents] Monitor snapshot failed:', err));
       break;
     }
 

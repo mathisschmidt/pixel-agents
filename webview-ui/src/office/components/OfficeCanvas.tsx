@@ -3,9 +3,10 @@ import { useCallback, useEffect, useRef } from 'react';
 import {
   CAMERA_FOLLOW_LERP,
   CAMERA_FOLLOW_SNAP_THRESHOLD,
+  FURNITURE_PANELS,
+  type FurniturePanel,
   OFFICE_CANVAS_TEST_ID,
   PAN_MARGIN_FRACTION,
-  TASK_BOARD_FURNITURE_TYPE,
   ZOOM_MAX,
   ZOOM_MIN,
   ZOOM_SCROLL_THRESHOLD,
@@ -35,16 +36,17 @@ function dragMoveCursor(editorState: EditorState): string {
   return editorState.dragDuplicate ? 'copy' : 'grabbing';
 }
 
-/** Whether a task board covers (col, row). */
-function isTaskBoard(layout: OfficeLayout, col: number, row: number): boolean {
-  return furnitureAt(layout, col, row)?.type === TASK_BOARD_FURNITURE_TYPE;
+/** The panel the furniture at (col, row) opens when pressed, if any. */
+function panelAt(layout: OfficeLayout, col: number, row: number): FurniturePanel | null {
+  const type = furnitureAt(layout, col, row)?.type;
+  return (type && FURNITURE_PANELS[type]) || null;
 }
 
 interface OfficeCanvasProps {
   officeState: OfficeState;
   onClick: (agentId: number) => void;
-  /** A task board was pressed in the office (not while editing the layout). */
-  onOpenTaskBoard?: () => void;
+  /** Furniture that opens a panel was pressed in the office (not while editing the layout). */
+  onOpenPanel?: (panel: FurniturePanel) => void;
   isEditMode: boolean;
   editorState: EditorState;
   onEditorTileAction: (col: number, row: number) => void;
@@ -73,7 +75,7 @@ interface OfficeCanvasProps {
 export function OfficeCanvas({
   officeState,
   onClick,
-  onOpenTaskBoard,
+  onOpenPanel,
   isEditMode,
   editorState,
   onEditorTileAction,
@@ -435,7 +437,7 @@ export function OfficeCanvas({
           getSeatAtTile: (col, row) => officeState.getSeatAtTile(col, row),
           getSeat: (seatId) => officeState.seats.get(seatId),
           getCharacter: (id) => officeState.characters.get(id),
-          isTaskBoardAt: (col, row) => isTaskBoard(officeState.getLayout(), col, row),
+          opensPanelAt: (col, row) => panelAt(officeState.getLayout(), col, row) !== null,
         });
       }
       officeState.hoveredAgentId = hitId;
@@ -669,14 +671,13 @@ export function OfficeCanvas({
         return;
       }
 
-      // A task board: pressing it opens the board.
-      const boardTile = screenToTile(clientX, clientY);
-      if (
-        onOpenTaskBoard &&
-        boardTile &&
-        isTaskBoard(officeState.getLayout(), boardTile.col, boardTile.row)
-      ) {
-        onOpenTaskBoard();
+      // Furniture that opens a panel: the task board, the server rack (monitor).
+      const pressedTile = screenToTile(clientX, clientY);
+      const panel = pressedTile
+        ? panelAt(officeState.getLayout(), pressedTile.col, pressedTile.row)
+        : null;
+      if (onOpenPanel && panel) {
+        onOpenPanel(panel);
         return;
       }
 
@@ -717,7 +718,7 @@ export function OfficeCanvas({
         officeState.cameraFollowId = null;
       }
     },
-    [officeState, onClick, onOpenTaskBoard, screenToWorld, screenToTile, tapSelectsFirst],
+    [officeState, onClick, onOpenPanel, screenToWorld, screenToTile, tapSelectsFirst],
   );
 
   const handleClick = useCallback(

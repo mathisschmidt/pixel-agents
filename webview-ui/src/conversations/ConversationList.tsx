@@ -361,7 +361,7 @@ function Unfold({ open, children }: { open: boolean; children: ReactNode }) {
 }
 
 /** The status that most needs the user, of several agents' (null: none known). */
-const URGENCY: TabStatus[] = ['attention', 'disconnected', 'working', 'idle'];
+const URGENCY: TabStatus[] = ['attention', 'disconnected', 'working', 'idle', 'asleep'];
 function mostUrgent(statuses: Array<TabStatus | null>): TabStatus | null {
   return URGENCY.find((s) => statuses.includes(s)) ?? null;
 }
@@ -438,12 +438,18 @@ interface RowTrailProps {
  */
 function RowTrail({ running, status, at, now, push = false, testId }: RowTrailProps) {
   if (running) {
+    // Said in words too: Live (its CLI runs) or Asleep (the office ended it; a press wakes it).
+    const asleep = status === 'asleep';
     return (
       <span
         data-testid={testId}
         aria-label={status ?? 'running'}
-        className={`shrink-0 flex ${push ? 'ml-auto ' : ''}mx-4 ${status ? STATUS_DOT[status] : 'text-text-muted'}`}
+        title={asleep ? 'Asleep: press to wake it' : 'Live'}
+        className={`shrink-0 flex items-center gap-4 ${push ? 'ml-auto ' : ''}mx-4 ${status ? STATUS_DOT[status] : 'text-text-muted'}`}
       >
+        <span className="text-2xs leading-none" data-testid="conversation-liveness">
+          {asleep ? 'Asleep' : 'Live'}
+        </span>
         <PixelIcon name="dot" scale={1} />
       </span>
     );

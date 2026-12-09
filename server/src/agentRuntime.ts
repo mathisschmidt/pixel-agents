@@ -330,6 +330,15 @@ export class AgentRuntime {
     this.store.persist();
   }
 
+  /** An agent falls asleep (standalone): its watchers and timers stop and its session is
+   *  no longer routed, but it stays in the office. Waking registers it again. */
+  pauseAgent(id: number): void {
+    const agent = this.store.get(id);
+    if (!agent) return;
+    this.stopWatching(id);
+    this.unregisterAgent(agent.sessionId);
+  }
+
   /** Stop an agent's watchers and timers, leaving it in the store. */
   private stopWatching(id: number): void {
     // Stop JSONL poll timer

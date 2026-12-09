@@ -11,7 +11,8 @@ declare global {
         id: number;
         matrixEffect: 'spawn' | 'despawn' | null;
         agentName?: string;
-        bubbleType: 'permission' | 'waiting' | null;
+        bubbleType: 'permission' | 'waiting' | 'sleep' | null;
+        asleep?: boolean;
         waitingAwaitingInput?: boolean;
         isHeadless?: boolean;
         isGreeter?: boolean;
@@ -152,6 +153,7 @@ export function installTestHooks(officeStateRef: { current: OfficeState | null }
       matrixEffect: ch.matrixEffect,
       agentName: ch.agentName,
       bubbleType: ch.bubbleType,
+      asleep: ch.asleep,
       waitingAwaitingInput: ch.waitingAwaitingInput,
       isHeadless: ch.isHeadless,
       isGreeter: ch.isGreeter,

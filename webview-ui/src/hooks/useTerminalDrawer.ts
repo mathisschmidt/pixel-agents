@@ -181,13 +181,14 @@ export function useTerminalDrawer({
   );
 
   // Activity for the tab status dot (green idle / blue working / yellow needs
-  // attention). null until the agent's first activity, so the dot stays empty.
+  // attention / grey asleep). null until the agent's first activity, so the dot stays empty.
   // Yellow is a permission prompt only: Claude Code's idle_prompt (a finished
   // turn left unanswered for a minute) is still green, or every idle agent
   // would turn yellow a minute after it finished.
   const getActivity = useCallback(
     (id: number): AgentActivity | null => {
       if (!agentSeenActivity[id]) return null;
+      if (agentStatuses[id] === 'asleep') return 'asleep';
       const tools = agentTools[id];
       if (tools?.some((t) => t.permissionWait && !t.done)) return 'attention';
       if (tools?.some((t) => !t.done)) return 'working';

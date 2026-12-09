@@ -192,7 +192,7 @@ export class HookEventHandler {
       }
       // Check auto-discovery (agent exists but not yet registered for hooks)
       for (const [id, agent] of this.agents) {
-        if (agent.sessionId === event.session_id) {
+        if (agent.sessionId === event.session_id && !agent.asleep) {
           this.registerAgent(agent.sessionId, id);
           agent.hookDelivered = true;
           if (debug)
@@ -285,7 +285,7 @@ export class HookEventHandler {
     let agentId = this.sessionRouter.resolve(event.session_id);
     if (agentId === undefined) {
       for (const [id, agent] of this.agents) {
-        if (agent.sessionId === event.session_id) {
+        if (agent.sessionId === event.session_id && !agent.asleep) {
           this.registerAgent(agent.sessionId, id);
           agentId = id;
           break;
@@ -315,6 +315,9 @@ export class HookEventHandler {
 
     const agent = this.agents.get(agentId);
     if (!agent) return;
+    // Asleep: the office ended its process on purpose; that process's last events (its
+    // SessionEnd) must not close the agent.
+    if (agent.asleep) return;
 
     agent.hookDelivered = true;
     if (debug)

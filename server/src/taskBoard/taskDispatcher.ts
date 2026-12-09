@@ -17,9 +17,10 @@
  * - Its next turn end settles the task: Waiting when it asked the user something, Done
  *   otherwise. A turn end heard before the agent was seen active again is the previous turn's
  *   and settles nothing.
- * - A To do task whose role NO agent in the office has wakes one up, where the surface can
- *   launch (TaskDelivery.launch, standalone): a new agent wearing the first character with
- *   that role, whose session starts on the task. A task for any role waits for an agent.
+ * - A To do task whose role NO live agent in the office has staffs the role, where the surface
+ *   can (standalone): a sleeping agent with that role first (TaskDelivery.wake, its resumed
+ *   session starting on the task), else a new agent wearing the first character with that
+ *   role (TaskDelivery.launch). A task for any role waits for an agent.
  * - An agent that leaves the office hands its task back to To do, where it waits for a free
  *   agent of its role: closing an agent never launches its replacement. A task still held by
  *   an agent that is not in the office once it has settled (the server stopped under it) goes
@@ -42,6 +43,11 @@ export interface TaskDelivery {
   /** Launch a new agent wearing character `palette`, its session starting on `prompt`.
    *  Its id, or null when it could not start. Absent: this surface never launches for tasks. */
   launch?(palette: number, prompt: string): number | null;
+  /** Wake a sleeping agent, its resumed session starting on `prompt`. False when it can't.
+   *  Absent: this surface has no sleeping agents. */
+  wake?(agentId: number, prompt: string): boolean;
+  /** Whether this agent is asleep (it has a role, but no process to type into). */
+  isAsleep?(agentId: number): boolean;
 }
 
 export interface TaskDispatcherOptions {
@@ -167,6 +173,16 @@ export class TaskDispatcher {
       this.wakeForWaitingTasks();
       return;
     }
+    if (message.type === 'agentAsleep' && typeof message.id === 'number') {
+      // Asleep: no terminal to type into. Woken: like a fresh launch, once its CLI is up.
+      if (message.asleep === true) {
+        this.freeFrom.delete(message.id);
+        this.cancel(message.id);
+      } else {
+        this.markFree(message.id, this.bootDelayMs);
+      }
+      return;
+    }
     if (message.type !== 'agentStatus' || typeof message.id !== 'number') return;
     const id = message.id;
     if (message.status === 'active') this.onActive(id);
@@ -277,12 +293,15 @@ export class TaskDispatcher {
   private wakeQueued = false;
 
   private wakeNow(): void {
-    const launch = this.delivery.launch;
-    if (!launch) return;
+    const { launch, wake, isAsleep } = this.delivery;
+    if (!launch && !wake) return;
     const staffed = new Set<string>();
+    const sleepers = new Map<string, number[]>();
     for (const id of this.store.keys()) {
       const role = normalizeRole(this.roleOf(id));
-      if (role && this.delivery.canDeliver(id)) staffed.add(role);
+      if (!role) continue;
+      if (this.delivery.canDeliver(id)) staffed.add(role);
+      else if (isAsleep?.(id)) sleepers.set(role, [...(sleepers.get(role) ?? []), id]);
     }
     for (const task of getTasks()) {
       const role = normalizeRole(task.role);
@@ -290,9 +309,7 @@ export class TaskDispatcher {
         continue;
       }
       staffed.add(role); // one agent per role; its other tasks wait for it
-      const palette = this.characterFor(role);
-      if (palette === undefined) continue;
-      const id = launch(palette, taskPrompt(task));
+      const id = this.wakeOrLaunch(role, taskPrompt(task), sleepers.get(role) ?? []);
       if (id === null) continue;
       changeTasks(this.broadcast, (all) => {
         const target = all.find((t) => t.id === task.id);
@@ -304,8 +321,18 @@ export class TaskDispatcher {
       });
       this.freeFrom.delete(id);
       this.cancel(id);
-      console.log(`[Pixel Agents] Task board: launched agent ${id} for "${task.title}"`);
+      console.log(`[Pixel Agents] Task board: agent ${id} woke up for "${task.title}"`);
     }
+  }
+
+  /** A sleeping agent of the role, woken on the task; else a new one. Its id, or null. */
+  private wakeOrLaunch(role: string, prompt: string, sleepers: number[]): number | null {
+    for (const id of sleepers) {
+      if (this.delivery.wake?.(id, prompt)) return id;
+    }
+    const palette = this.characterFor(role);
+    if (palette === undefined || !this.delivery.launch) return null;
+    return this.delivery.launch(palette, prompt);
   }
 }
 

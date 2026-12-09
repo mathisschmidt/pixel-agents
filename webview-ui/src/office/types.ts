@@ -209,10 +209,13 @@ export interface Character extends Blinker {
   wanderLimit: number;
   /** Whether the agent is actively working */
   isActive: boolean;
+  /** Asleep (standalone): the office ended its process; it dozes in its seat under a Zz
+   *  bubble until a task or a press wakes it. */
+  asleep?: boolean;
   /** Assigned seat uid, or null if no seat */
   seatId: string | null;
   /** Active speech bubble type, or null if none showing */
-  bubbleType: 'permission' | 'waiting' | null;
+  bubbleType: 'permission' | 'waiting' | 'sleep' | null;
   /** Only meaningful while bubbleType === 'waiting': true when the agent went
    *  idle waiting on the user (surfaces the "Waiting for input" label);
    *  false/undefined when the agent simply finished its turn (checkmark only,

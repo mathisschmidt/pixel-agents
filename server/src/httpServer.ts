@@ -22,6 +22,7 @@ import {
   WS_CLOSE_UNAUTHORIZED,
 } from './constants.js';
 import { applyReportedContext } from './contextUsage.js';
+import type { AgentMonitor } from './monitor/monitor.js';
 import { hookProviderById } from './providers/index.js';
 import { addTask, getTasks } from './taskBoard/taskBoard.js';
 import { castRoles } from './taskBoard/taskWriter.js';
@@ -68,6 +69,8 @@ export interface HttpServerOptions {
   /** PTY terminals for standalone-launched agents. Absent = terminal feature off
    *  (VS Code embedded mode, where the editor owns terminals). */
   ptyManager?: TerminalSessions;
+  /** The monitor's snapshots (standalone). Absent = no monitor. */
+  monitor?: AgentMonitor;
   /** The package root holding dist/hooks/ (standalone), from which the Usage
    *  Bars toggle installs the status line bridge script. */
   packageRoot?: string;
@@ -322,6 +325,7 @@ function registerWebSocketRoute(
           packageRoot: options.packageRoot,
           privileged,
           ptyManager: options.ptyManager,
+          monitor: options.monitor,
         });
       } catch {
         // Malformed JSON, ignore

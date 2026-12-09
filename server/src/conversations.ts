@@ -232,7 +232,7 @@ export function resumeRequest(
 }
 
 /** A transcript as the listing sees it. */
-interface TranscriptFile {
+export interface TranscriptFile {
   path: string;
   size: number;
   mtimeMs: number;
@@ -256,7 +256,10 @@ function cachedTitle(provider: HookProvider, file: TranscriptFile): string | und
 }
 
 /** Every transcript of a Directory, newest first. */
-function directoryTranscripts(directory: Directory, provider: HookProvider): TranscriptFile[] {
+export function directoryTranscripts(
+  directory: Directory,
+  provider: HookProvider,
+): TranscriptFile[] {
   const suffix = transcriptSuffix(provider.sessionFilePattern);
   return sessionDirsFor(provider, directory.path)
     .flatMap((dir) => transcriptsIn(dir, suffix))

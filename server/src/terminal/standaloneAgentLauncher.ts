@@ -121,6 +121,7 @@ export function launchStandaloneAgent(
     directoryName: directory?.name ?? directoryNameFor(cwd),
     providerId: provider.id,
     seatId: options.resume?.seatId,
+    cwd,
   });
   if (options.resume) {
     // Its history is the past: replaying it would resurrect finished tools.
@@ -156,6 +157,7 @@ export function launchStandaloneAgent(
     return null;
   }
 
+  agent.startedAt = Date.now();
   admitTerminalAgent(deps, agent, session);
   // A fresh session starts with an empty context: a full gauge from the spawn on.
   // A resumed one keeps its gauge, read from its transcript.
@@ -273,9 +275,13 @@ function admitTerminalAgent(
   // The terminal closing is this surface's equivalent of VS Code's
   // "terminal closed -> clean up orphan" pass in fileWatcher.
   session.onExit((exit) => {
+    // A woken agent runs in a newer terminal: this one's end is old news.
+    const current = deps.ptyManager.get(id);
+    if (current && current !== session) return;
     console.log(`[Pixel Agents] Terminal: Agent ${id} - exited (code ${exit.exitCode})`);
     store.broadcast({ type: 'terminalSessionClosed', agentId: id, exitCode: exit.exitCode });
-    if (store.has(id)) {
+    // A sleeping agent's process was ended on purpose: the agent stays.
+    if (store.has(id) && !store.get(id)?.asleep) {
       runtime.unregisterAgent(agent.sessionId);
       runtime.closeAgent(id);
     }
@@ -330,4 +336,115 @@ function startJsonlPoll(deps: LaunchStandaloneAgentDeps, id: number, agent: Agen
   }, JSONL_POLL_INTERVAL_MS);
 
   runtime.jsonlPollTimers.set(id, timer);
+}
+
+// ── Sleep and wake ───────────────────────────────────────────
+
+/**
+ * Put an agent to sleep: mark it asleep, stop following its transcript, and end its
+ * process. Its character, card and session stay: waking resumes the session. False when
+ * there is nothing to end (no terminal of ours, or already asleep).
+ */
+export function putAgentToSleep(deps: LaunchStandaloneAgentDeps, id: number): boolean {
+  const { store, runtime, ptyManager } = deps;
+  const agent = store.get(id);
+  if (!agent || agent.asleep || !ptyManager.has(id)) return false;
+  agent.asleep = true;
+  agent.startedAt = undefined;
+  agent.isWaiting = false;
+  agent.turnActive = false;
+  runtime.pauseAgent(id);
+  store.persist();
+  store.broadcast({ type: 'agentAsleep', id, asleep: true });
+  ptyManager.dispose(id);
+  console.log(`[Pixel Agents] Terminal: Agent ${id} - asleep (session ${agent.sessionId} kept)`);
+  return true;
+}
+
+/**
+ * Wake a sleeping agent: its session resumes in a new terminal, in the directory it was
+ * launched in, under the same id (same character, seat and card). `prompt` (a task) is
+ * the first thing the resumed session reads. False when it can't (not asleep, no terminal,
+ * no launch command); it then stays asleep.
+ */
+export function wakeAgent(
+  deps: LaunchStandaloneAgentDeps,
+  id: number,
+  options: { prompt?: string; bypassPermissions?: boolean } = {},
+): boolean {
+  const { store, ptyManager, provider } = deps;
+  const agent = store.get(id);
+  if (!agent?.asleep || !ptyManager.isAvailable()) return false;
+  const cwd = agent.cwd ?? process.cwd();
+  const launch = provider.buildLaunchCommand?.(agent.sessionId, cwd, {
+    bypassPermissions: options.bypassPermissions,
+    resume: true,
+    prompt: options.prompt,
+  });
+  if (!launch) return false;
+  // What it did before it slept is history: read the transcript from its end.
+  try {
+    agent.fileOffset = fs.statSync(agent.jsonlFile).size;
+  } catch {
+    agent.fileOffset = 0;
+  }
+  agent.lineBuffer = '';
+  let session;
+  try {
+    session = ptyManager.create({
+      agentId: id,
+      command: launch.command,
+      args: launch.args,
+      cwd,
+      env: terminalEnv({ ...inheritedEnv(provider), ...launch.env }),
+    });
+  } catch (err) {
+    console.error(`[Pixel Agents] Terminal: Agent ${id} - could not wake: ${String(err)}`);
+    return false;
+  }
+  agent.asleep = false;
+  agent.startedAt = Date.now();
+  admitTerminalAgent(deps, agent, session);
+  store.persist();
+  store.broadcast({ type: 'agentAsleep', id, asleep: false });
+  console.log(`[Pixel Agents] Terminal: Agent ${id} - woke up (resumed ${agent.sessionId})`);
+  return true;
+}
+
+/**
+ * Bring back the agents that were asleep when the last server stopped: in the office with
+ * their character and seat, no process, ready to wake. Runs before anything persists, like
+ * reattachTerminalAgents (whose survivors it leaves alone).
+ */
+export function restoreSleepingAgents(deps: LaunchStandaloneAgentDeps): number[] {
+  const { store } = deps;
+  const restored: number[] = [];
+  for (const record of store.loadPersistedAgents()) {
+    if (!record.asleep || record.isExternal || record.leadAgentId !== undefined) continue;
+    if (store.has(record.id)) continue;
+    if (record.id >= store.nextAgentId.current) store.nextAgentId.current = record.id + 1;
+    const agent = createAgentState({
+      ...restoredAgentInit(relocatedRecord(deps.provider, record)),
+      isExternal: false,
+      providerId: deps.provider.id,
+      asleep: true,
+    });
+    assignPaletteIfNeeded(agent, store);
+    store.set(agent.id, agent);
+    restored.push(agent.id);
+  }
+  if (restored.length > 0) store.persist();
+  return restored;
+}
+
+/** The server is stopping with its terminals: every agent it runs falls asleep first, so
+ *  the next server brings them back asleep instead of forgetting them. */
+export function sleepForShutdown(deps: LaunchStandaloneAgentDeps): void {
+  const { store, ptyManager } = deps;
+  for (const [id, agent] of store) {
+    if (agent.asleep || !ptyManager.has(id)) continue;
+    agent.asleep = true;
+    agent.startedAt = undefined;
+  }
+  store.persist();
 }

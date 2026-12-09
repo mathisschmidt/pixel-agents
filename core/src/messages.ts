@@ -51,6 +51,8 @@ export type ServerMessage =
   | ConversationsLoaded
   | ConversationSearchResults
   | TasksLoaded
+  | AgentAsleep
+  | MonitorSnapshot
   | TerminalAvailability
   | TerminalSessionOpened
   | TerminalSessionClosed
@@ -94,6 +96,9 @@ export type ClientMessage =
   | UpdateTask
   | RemoveTask
   | LaunchTaskWriter
+  | WakeAgent
+  | SleepAgent
+  | RequestMonitor
   | RequestDiagnostics;
 
 export interface ProviderCapabilities {
@@ -527,6 +532,69 @@ export interface Task {
 
 export type TaskState = 'todo' | 'doing' | 'waiting' | 'done';
 
+export interface AgentAsleep {
+  type: 'agentAsleep';
+  id: number;
+  asleep: boolean;
+}
+
+export interface MonitorSnapshot {
+  type: 'monitorSnapshot';
+  sampledAt: number;
+  host: MonitorHost;
+  agents: MonitorAgent[];
+  projects: MonitorProject[];
+}
+
+export interface MonitorHost {
+  platform: string;
+  cpuCount: number;
+  totalMemoryBytes: number;
+  freeMemoryBytes: number;
+  loadAverage: number;
+  serverMemoryBytes: number;
+  processStats: boolean;
+}
+
+export interface MonitorAgent {
+  id: number;
+  name: string;
+  palette?: number;
+  repeat?: number;
+  directoryName?: string;
+  role?: string;
+  state: MonitorAgentState;
+  live: boolean;
+  managed: boolean;
+  pid?: number;
+  cpuPercent?: number;
+  memoryBytes?: number;
+  startedAt?: number;
+  taskTitle?: string;
+  contextTokens?: number;
+  maxContextTokens?: number;
+  tokens: TokenTotals;
+}
+
+export type MonitorAgentState = 'working' | 'idle' | 'waiting' | 'permission' | 'asleep';
+
+export interface TokenTotals {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheCreation: number;
+}
+
+export interface MonitorProject {
+  name: string;
+  path: string;
+  sessions: number;
+  liveAgents: number;
+  asleepAgents: number;
+  tokens: TokenTotals;
+  tokensToday: TokenTotals;
+}
+
 export interface TerminalAvailability {
   type: 'terminalAvailability';
   available: boolean;
@@ -759,6 +827,20 @@ export interface RemoveTask {
 export interface LaunchTaskWriter {
   type: 'launchTaskWriter';
   directoryPath?: string;
+}
+
+export interface WakeAgent {
+  type: 'wakeAgent';
+  id: number;
+}
+
+export interface SleepAgent {
+  type: 'sleepAgent';
+  id: number;
+}
+
+export interface RequestMonitor {
+  type: 'requestMonitor';
 }
 
 export interface RequestDiagnostics {

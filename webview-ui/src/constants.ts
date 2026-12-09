@@ -878,9 +878,16 @@ export const VERSION_LABEL_BOTTOM_PX = 10;
 /** The update notice / changelog tooltip, this far above the label's spot. */
 export const VERSION_NOTICE_ABOVE_PX = 34;
 
+// ── Furniture that opens a panel ────────────────────────────
+/** Furniture that opens a panel when pressed in the office (never while editing the
+ *  layout): its type → the panel. */
+export const FURNITURE_PANELS: Readonly<Record<string, FurniturePanel>> = {
+  TASK_BOARD: 'taskBoard',
+  SERVER_RACK: 'monitor',
+};
+export type FurniturePanel = 'taskBoard' | 'monitor';
+
 // ── Task board ──────────────────────────────────────────────
-/** The furniture that opens the task board when pressed in the office. */
-export const TASK_BOARD_FURNITURE_TYPE = 'TASK_BOARD';
 /** The board's columns, in order, and what each is called. */
 export const TASK_COLUMNS = [
   { state: 'todo', label: 'To do' },
@@ -894,4 +901,31 @@ export const TASK_STATE_COLORS = {
   doing: '#6fa8dc',
   waiting: '#e07a5f',
   done: '#7cc47a',
+} as const;
+
+// ── Asleep ──────────────────────────────────────────────────
+/** How long a sleeping character's eyes stay shut after it wakes (it keeps them shut while
+ *  asleep by renewing this every frame). */
+export const ASLEEP_EYES_SHUT_SEC = 0.4;
+
+// ── Monitor ─────────────────────────────────────────────────
+/** How often the open monitor asks the server for a new snapshot. */
+export const MONITOR_POLL_MS = 2_000;
+/** A share of a machine resource past which its number warns (yellow), then alarms (red). */
+export const MONITOR_WARN_SHARE = 0.6;
+export const MONITOR_ALARM_SHARE = 0.85;
+/** The colour of a monitored agent's state. */
+export const MONITOR_STATE_COLORS = {
+  working: '#6fa8dc',
+  idle: '#7cc47a',
+  waiting: '#e0b84a',
+  permission: '#e07a5f',
+  asleep: '#8a8aa0',
+} as const;
+/** The token kinds as the monitor stacks them: input, output, cache read, cache write. */
+export const MONITOR_TOKEN_COLORS = {
+  input: '#6fa8dc',
+  output: '#e0b84a',
+  cacheRead: '#7cc47a',
+  cacheCreation: '#b48ee0',
 } as const;

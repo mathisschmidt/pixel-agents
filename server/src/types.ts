@@ -30,6 +30,14 @@ export interface AgentState {
   hadToolsInTurn: boolean;
   /** Directory name — the agent's origin label (only set for multi-root workspaces) */
   directoryName?: string;
+  /** The directory the office launched its process in (standalone): where a sleeping
+   *  agent's session resumes. */
+  cwd?: string;
+  /** When its current process started (ms since the epoch); unset without one. */
+  startedAt?: number;
+  /** Asleep: the office ended its process to free the machine; its character, card and
+   *  session stay, and it wakes by resuming the session (standalone, agentSleep.ts). */
+  asleep?: boolean;
   /** Timestamp of last JSONL data received (ms since epoch) */
   lastDataAt: number;
   /** Total JSONL lines processed for this agent */

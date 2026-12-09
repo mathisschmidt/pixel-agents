@@ -234,6 +234,22 @@ export const TASK_PICKUP_DELAY_MS = 2_500;
 /** Between pasting a task into a terminal and pressing Enter: a TUI reads the paste first. */
 export const TASK_PROMPT_SUBMIT_DELAY_MS = 150;
 
+// ── Agents asleep (standalone) ──────────────────────────────
+/** How long an agent stays Done before the office ends its process (its session stays, and
+ *  it wakes for a task or when pressed). `--sleep-after <minutes>`, 0 = never. */
+export const DEFAULT_SLEEP_AFTER_MINUTES = 10;
+
+// ── Monitor ─────────────────────────────────────────────────
+/** Token totals per transcript, kept between runs so the monitor never re-reads a whole
+ *  history: in the persistence dir, beside the other shared files. */
+export const TOKEN_USAGE_FILE_NAME = 'token-usage.json';
+/** Transcript bytes the monitor counts per snapshot (it polls; a long history is counted
+ *  over several), and the smallest read it makes. */
+export const TOKEN_READ_BUDGET_BYTES = 32 * 1024 * 1024;
+export const TOKEN_READ_CHUNK = 1024 * 1024;
+/** The longest a process listing may take before the monitor shows no process numbers. */
+export const PROCESS_LIST_TIMEOUT_MS = 2_000;
+
 // ── Recent conversations (the sidebar) ──────────────────────
 /** What each conversation's agent wore and where it sat, in the persistence dir. */
 export const CONVERSATIONS_FILE_NAME = 'conversations.json';

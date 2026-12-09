@@ -110,6 +110,8 @@ export function updateCharacter(
         ch.frameTimer -= TYPE_FRAME_DURATION_SEC;
         ch.frame = (ch.frame + 1) % 2;
       }
+      // Asleep: it dozes where it sits.
+      if (ch.asleep) break;
       // If no longer active, stand up and start wandering (after seatTimer expires)
       if (!ch.isActive) {
         if (ch.seatTimer > 0) {
@@ -131,9 +133,11 @@ export function updateCharacter(
       // No idle animation — static pose
       ch.frame = 0;
       if (ch.seatTimer < 0) ch.seatTimer = 0; // clear turn-end sentinel
-      // If became active, pathfind to seat
-      if (ch.isActive) {
+      // If became active (or fell asleep), pathfind to seat
+      if (ch.isActive || ch.asleep) {
         if (!ch.seatId) {
+          // Asleep with no seat: it dozes where it stands.
+          if (ch.asleep) break;
           // No seat assigned — type in place
           ch.state = CharacterState.TYPE;
           ch.frame = 0;
@@ -228,10 +232,10 @@ export function updateCharacter(
         ch.x = center.x;
         ch.y = center.y;
 
-        if (ch.isActive) {
+        if (ch.isActive || ch.asleep) {
           if (!ch.seatId) {
-            // No seat — type in place
-            ch.state = CharacterState.TYPE;
+            // No seat — type in place (asleep: doze in place)
+            ch.state = ch.asleep ? CharacterState.IDLE : CharacterState.TYPE;
           } else {
             const seat = seats.get(ch.seatId);
             if (seat && ch.tileCol === seat.seatCol && ch.tileRow === seat.seatRow) {
@@ -275,8 +279,8 @@ export function updateCharacter(
 
       stepAlongPath(ch, dt);
 
-      // If became active while wandering, repath to seat
-      if (ch.isActive && ch.seatId) {
+      // If became active (or fell asleep) while wandering, repath to seat
+      if ((ch.isActive || ch.asleep) && ch.seatId) {
         const seat = seats.get(ch.seatId);
         if (seat) {
           const lastStep = ch.path[ch.path.length - 1];
