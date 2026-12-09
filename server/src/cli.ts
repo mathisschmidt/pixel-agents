@@ -44,6 +44,7 @@ import {
   hookProviderById,
   hookProviders,
 } from './providers/index.js';
+import { QuitGuard, quitWarning } from './quitGuard.js';
 import { PixelAgentsServer } from './server.js';
 import { watchTasks } from './taskBoard/taskBoard.js';
 import { TaskDispatcher } from './taskBoard/taskDispatcher.js';
@@ -573,11 +574,17 @@ async function main(): Promise<void> {
     );
 
     // ── Graceful shutdown ──
+    // The agent sessions quitting would stop: the ones in this server's terminals (with the
+    // PTY host they keep running).
+    const sessionsToStop = () =>
+      args.ptyHost ? 0 : [...store.keys()].filter((id) => ptyManager.has(id)).length;
     let shuttingDown = false;
     async function shutdown(): Promise<void> {
       if (shuttingDown) return;
       shuttingDown = true;
       console.log('\nShutting down...');
+      // Every office hears it before its socket drops, and says what it means.
+      store.broadcast({ type: 'serverStopping', sessions: sessionsToStop() });
       // In process: kill child terminals and wait for them (each exit closes
       // its agent): exiting now would cancel the SIGKILL escalation and leave
       // a child that ignores SIGHUP orphaned on a dead server. With the PTY
@@ -599,7 +606,16 @@ async function main(): Promise<void> {
       process.exit(0);
     }
 
-    process.on('SIGINT', () => void shutdown());
+    // Ctrl+C at the terminal warns first while sessions run (a second one quits); a signal
+    // from a script or a supervisor (no terminal, or SIGTERM) quits at once.
+    const quitGuard = new QuitGuard(sessionsToStop);
+    process.on('SIGINT', () => {
+      if (process.stdin.isTTY && !shuttingDown && quitGuard.press() === 'warn') {
+        console.log(quitWarning(sessionsToStop()));
+        return;
+      }
+      void shutdown();
+    });
     process.on('SIGTERM', () => void shutdown());
   } catch (err) {
     console.error('Failed to start server:', err);

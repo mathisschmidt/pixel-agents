@@ -115,6 +115,18 @@ _Avoid_: spawn, auto-launch
 An agent launched from the board to turn what the user says into tasks, through the task command (`pixel-agents-task.js add`). An ordinary agent in every other way.
 _Avoid_: copilot, task bot
 
+**Quick task**:
+A task set up once on the board (a button label, a title, details, a role) and put in To do with one press of its button. Pressing it adds an ordinary task; the quick task stays.
+_Avoid_: template, preset, recurring task (nothing repeats on its own)
+
+**Skill**:
+Instructions an agent follows for a kind of work (how to deploy a project, how to run its tests), with a description saying when to use them: an Agent Skill as Claude Code reads it. Skills live in the skill library; a character has some, and every agent wearing it gets them when it starts or wakes.
+_Avoid_: prompt, macro, tool
+
+**Skill library**:
+Every skill on the host, one folder each (`~/.pixel-agents/skills/<id>/SKILL.md`), shared by every office and opened from a bookshelf or a character's card.
+_Avoid_: skill database, skill store
+
 ## Interaction
 
 **Select**:

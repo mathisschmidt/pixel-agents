@@ -53,6 +53,9 @@ export type ServerMessage =
   | TasksLoaded
   | AgentAsleep
   | MonitorSnapshot
+  | SkillsLoaded
+  | QuickTasksLoaded
+  | ServerStopping
   | TerminalAvailability
   | TerminalSessionOpened
   | TerminalSessionClosed
@@ -99,6 +102,11 @@ export type ClientMessage =
   | WakeAgent
   | SleepAgent
   | RequestMonitor
+  | SaveSkill
+  | RemoveSkill
+  | SetCharacterSkills
+  | SaveQuickTask
+  | RemoveQuickTask
   | RequestDiagnostics;
 
 export interface ProviderCapabilities {
@@ -595,6 +603,37 @@ export interface MonitorProject {
   tokensToday: TokenTotals;
 }
 
+export interface SkillsLoaded {
+  type: 'skillsLoaded';
+  skills: Skill[];
+  characterSkills: Record<string, string[]>;
+}
+
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+}
+
+export interface QuickTasksLoaded {
+  type: 'quickTasksLoaded';
+  quickTasks: QuickTask[];
+}
+
+export interface QuickTask {
+  id: string;
+  label: string;
+  title: string;
+  details: string;
+  role?: string;
+}
+
+export interface ServerStopping {
+  type: 'serverStopping';
+  sessions: number;
+}
+
 export interface TerminalAvailability {
   type: 'terminalAvailability';
   available: boolean;
@@ -841,6 +880,33 @@ export interface SleepAgent {
 
 export interface RequestMonitor {
   type: 'requestMonitor';
+}
+
+export interface SaveSkill {
+  type: 'saveSkill';
+  skill: Skill;
+  previousId?: string;
+}
+
+export interface RemoveSkill {
+  type: 'removeSkill';
+  id: string;
+}
+
+export interface SetCharacterSkills {
+  type: 'setCharacterSkills';
+  characterId: string;
+  skills: string[];
+}
+
+export interface SaveQuickTask {
+  type: 'saveQuickTask';
+  quickTask: QuickTask;
+}
+
+export interface RemoveQuickTask {
+  type: 'removeQuickTask';
+  id: string;
 }
 
 export interface RequestDiagnostics {

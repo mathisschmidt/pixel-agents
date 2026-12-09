@@ -29,6 +29,7 @@ import {
 import type { OfficeLayout, ToolActivity } from '../office/types.js';
 import { setWallSprites } from '../office/wallTiles.js';
 import { isBrowserRuntime, isE2E } from '../runtime.js';
+import { handleSkillMessage } from '../skills/skillStore.js';
 import { handleTaskMessage } from '../taskBoard/taskStore.js';
 import { transport } from '../transport/index.js';
 import { onReconnect } from '../transport/onReconnect.js';
@@ -357,6 +358,7 @@ export function useExtensionMessages(
       // The task board (tasks/taskStore.ts).
       if (handleTaskMessage(msg)) return;
       if (handleMonitorMessage(msg)) return;
+      if (handleSkillMessage(msg)) return;
 
       if (msg.type === 'providerCapabilities') {
         setProviderCapabilities({

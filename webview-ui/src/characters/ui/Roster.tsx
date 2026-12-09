@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CharacterProfile } from '../../../../core/src/characterProfiles.js';
 import { MAX_ROLE_LENGTH } from '../../../../core/src/tasks.js';
 import { PixelIcon } from '../../components/ui/PixelIcon.js';
+import { openSkillsPanel, useSkillLibrary } from '../../skills/skillStore.js';
 import { castStore } from '../castStore.js';
 import { ArmedButton } from './ArmedButton.js';
 import { type CastActions, useCastActions } from './castActions.js';
@@ -71,6 +72,23 @@ export function HistoryButtons() {
   );
 }
 
+/** A character's skills: how many, and the Skills panel on it. */
+function SkillsButton({ characterId }: { characterId: string | undefined }) {
+  const { characterSkills } = useSkillLibrary();
+  if (!characterId) return null;
+  const count = characterSkills[characterId]?.length ?? 0;
+  return (
+    <button
+      type="button"
+      className="chv-card-skills"
+      title="What its agents know how to do: skills from the library, given when they start or wake"
+      onClick={() => openSkillsPanel(characterId)}
+    >
+      {count === 0 ? 'Skills…' : `Skills · ${count}`}
+    </button>
+  );
+}
+
 export function RosterPane() {
   const { renderer, cast, dpr } = useStudio();
   const actions = useCastActions();
@@ -114,6 +132,7 @@ export function RosterPane() {
                 });
               }}
             />
+            <SkillsButton characterId={p.id} />
             {cast.profiles.length > 1 && (
               <button
                 type="button"
@@ -186,6 +205,9 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
         />
       </label>
       <div className="chv-more-grid">
+        {profile.id && (
+          <ViewButton onClick={run(() => openSkillsPanel(profile.id))}>Skills</ViewButton>
+        )}
         <HistoryButtons />
         {ROSTER_ACTIONS.map((action) => (
           <ViewButton key={action.label} onClick={run(() => action.run(actions))}>

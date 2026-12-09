@@ -134,6 +134,10 @@ components:
         # Agents asleep, and the monitor
         - $ref: '#/components/schemas/AgentAsleep'
         - $ref: '#/components/schemas/MonitorSnapshot'
+        # Skills, quick tasks, the server stopping
+        - $ref: '#/components/schemas/SkillsLoaded'
+        - $ref: '#/components/schemas/QuickTasksLoaded'
+        - $ref: '#/components/schemas/ServerStopping'
         # Terminal (standalone embedded terminal control plane)
         - $ref: '#/components/schemas/TerminalAvailability'
         - $ref: '#/components/schemas/TerminalSessionOpened'
@@ -184,6 +188,11 @@ components:
         - $ref: '#/components/schemas/WakeAgent'
         - $ref: '#/components/schemas/SleepAgent'
         - $ref: '#/components/schemas/RequestMonitor'
+        - $ref: '#/components/schemas/SaveSkill'
+        - $ref: '#/components/schemas/RemoveSkill'
+        - $ref: '#/components/schemas/SetCharacterSkills'
+        - $ref: '#/components/schemas/SaveQuickTask'
+        - $ref: '#/components/schemas/RemoveQuickTask'
         - $ref: '#/components/schemas/RequestDiagnostics'
       discriminator: type
 
@@ -968,6 +977,60 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MonitorProject'
+
+    SkillsLoaded:
+      description: |
+        The skill library (~/.pixel-agents/skills/<id>/SKILL.md, shared by every office on the
+        host) and which characters have which skills (~/.pixel-agents/character-skills.json,
+        by the character's permanent id). Sent on `webviewReady`, and broadcast after every
+        change. An agent gets its character's skills when it starts or wakes.
+      type: object
+      additionalProperties: false
+      required: [type, skills, characterSkills]
+      properties:
+        type:
+          const: skillsLoaded
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/Skill'
+        characterSkills:
+          type: object
+          description: Character id → the ids of its skills, in the order chosen.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+
+    QuickTasksLoaded:
+      description: |
+        The task board's quick tasks (~/.pixel-agents/quick-tasks.json): tasks set up once
+        and added to the board with one press. Sent on `webviewReady`, broadcast after every
+        change.
+      type: object
+      additionalProperties: false
+      required: [type, quickTasks]
+      properties:
+        type:
+          const: quickTasksLoaded
+        quickTasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuickTask'
+
+    ServerStopping:
+      description: |
+        The server is stopping (standalone): its terminals end now, so the agents it runs
+        stop; they come back asleep, sessions kept, when it starts again.
+      type: object
+      additionalProperties: false
+      required: [type, sessions]
+      properties:
+        type:
+          const: serverStopping
+        sessions:
+          type: integer
+          description: How many agent sessions it was running.
 
     TasksLoaded:
       description: |
@@ -1884,6 +1947,72 @@ components:
         type:
           const: requestMonitor
 
+    SaveSkill:
+      description: |
+        Add a skill to the library, or edit one (`previousId` names the one being edited;
+        a changed name renames it, and the characters that had it keep it).
+      type: object
+      additionalProperties: false
+      required: [type, skill]
+      properties:
+        type:
+          const: saveSkill
+        skill:
+          $ref: '#/components/schemas/Skill'
+        previousId:
+          type: string
+
+    RemoveSkill:
+      description: Delete a skill from the library (and from every character that had it).
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: removeSkill
+        id:
+          type: string
+
+    SetCharacterSkills:
+      description: |
+        The skills a character has (its permanent id), replacing the previous ones. Its
+        agents get them when they next start or wake.
+      type: object
+      additionalProperties: false
+      required: [type, characterId, skills]
+      properties:
+        type:
+          const: setCharacterSkills
+        characterId:
+          type: string
+        skills:
+          type: array
+          items:
+            type: string
+
+    SaveQuickTask:
+      description: >-
+        Add a quick task, or edit one (same id).
+      type: object
+      additionalProperties: false
+      required: [type, quickTask]
+      properties:
+        type:
+          const: saveQuickTask
+        quickTask:
+          $ref: '#/components/schemas/QuickTask'
+
+    RemoveQuickTask:
+      description: Delete a quick task.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: removeQuickTask
+        id:
+          type: string
+
     RequestDiagnostics:
       description: Request agent connection diagnostics (server responds with agentDiagnostics).
       type: object
@@ -2011,6 +2140,44 @@ components:
           type: number
         cacheCreation:
           type: number
+
+    Skill:
+      description: |
+        A skill of the library: what Claude Code calls an Agent Skill. Its file is
+        skills/<id>/SKILL.md, its name and description in the front matter and its
+        instructions below; the description says when to use it.
+      type: object
+      additionalProperties: false
+      required: [id, name, description, instructions]
+      properties:
+        id:
+          type: string
+          description: Its folder name (lower case, digits and dashes), from its name.
+        name:
+          type: string
+        description:
+          type: string
+        instructions:
+          type: string
+
+    QuickTask:
+      description: |
+        A task set up once and put on the board with one press: its button shows `label`,
+        and the task it adds has its title, details and role.
+      type: object
+      additionalProperties: false
+      required: [id, label, title, details]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        title:
+          type: string
+        details:
+          type: string
+        role:
+          type: string
 
     Task:
       description: |

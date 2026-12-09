@@ -125,11 +125,20 @@ function sessionDirOf(workspacePath: string): string {
 function buildLaunchCommand(
   sessionId: string,
   cwd: string,
-  opts?: { bypassPermissions?: boolean; resume?: boolean; brief?: LaunchBrief; prompt?: string },
+  opts?: {
+    bypassPermissions?: boolean;
+    resume?: boolean;
+    brief?: LaunchBrief;
+    prompt?: string;
+    skillsDir?: string;
+  },
 ): { command: string; args: string[]; env?: Record<string, string> } {
   // A resumed session keeps its id and appends to its old transcript.
   const args = [opts?.resume ? '--resume' : '--session-id', sessionId];
   if (opts?.bypassPermissions) args.push('--dangerously-skip-permissions');
+  // The character's skills: a plugin for this session only (its skills read as
+  // <folder name>:<skill>), loaded fresh on every start, resumes included.
+  if (opts?.skillsDir) args.push('--plugin-dir', opts.skillsDir);
   // The first prompt is the one positional argument: before --allowedTools, whose list
   // would otherwise take it for one more tool.
   if (opts?.prompt) args.push(opts.prompt);

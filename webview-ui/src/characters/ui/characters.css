@@ -758,6 +758,19 @@
   font-size: 13px;
   color: var(--color-text-muted-solid);
 }
+.chv-card-skills {
+  width: 100%;
+  background: transparent;
+  border: 1px dashed var(--color-border);
+  color: var(--color-text-muted-solid);
+  font-size: 13px;
+  padding: 1px 4px;
+  cursor: pointer;
+}
+.chv-card-skills:hover {
+  color: var(--color-text);
+  border-color: var(--color-text-muted-solid);
+}
 .chv-card-x {
   position: absolute;
   top: 2px;

@@ -27,6 +27,7 @@ import { directoryAt } from '../directories.js';
 import { startFileWatching } from '../fileWatcher.js';
 import { directoryNameFor, hostDirectory } from '../hostDirectory.js';
 import { assignPaletteIfNeeded } from '../paletteAssigner.js';
+import { skillBundleFor } from '../skills/skillLibrary.js';
 import type { AgentState } from '../types.js';
 import { inheritedEnv, terminalEnv } from './terminalEnv.js';
 import type { TerminalSession, TerminalSessions } from './terminalSessions.js';
@@ -79,13 +80,7 @@ export function launchStandaloneAgent(
   const cwd = options.directoryPath ?? process.cwd();
   const sessionId = options.resume?.sessionId ?? crypto.randomUUID();
 
-  const launch = provider.buildLaunchCommand?.(sessionId, cwd, {
-    bypassPermissions: options.bypassPermissions,
-    resume: options.resume !== undefined,
-    brief: options.brief,
-    prompt: options.prompt,
-  });
-  if (!launch) {
+  if (!provider.buildLaunchCommand) {
     console.error('[Pixel Agents] Terminal: provider.buildLaunchCommand is not implemented');
     return null;
   }
@@ -136,6 +131,15 @@ export function launchStandaloneAgent(
   // agentCreated broadcast and is persisted with the agent, so a reload
   // restores the same character without the webview having to save it back.
   assignPaletteIfNeeded(agent, store, { picked: options.palette, directory });
+
+  // Built once the look is known: the character it wears brings its skills.
+  const launch = provider.buildLaunchCommand(sessionId, cwd, {
+    bypassPermissions: options.bypassPermissions,
+    resume: options.resume !== undefined,
+    brief: options.brief,
+    prompt: options.prompt,
+    skillsDir: skillBundleFor(agent.palette),
+  });
 
   let session;
   try {
@@ -380,6 +384,7 @@ export function wakeAgent(
     bypassPermissions: options.bypassPermissions,
     resume: true,
     prompt: options.prompt,
+    skillsDir: skillBundleFor(agent.palette),
   });
   if (!launch) return false;
   // What it did before it slept is history: read the transcript from its end.

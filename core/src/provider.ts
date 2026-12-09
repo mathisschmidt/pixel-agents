@@ -211,6 +211,10 @@ export interface HookProvider {
       brief?: LaunchBrief;
       /** The prompt the new session starts on (the task board hands a task this way). */
       prompt?: string;
+      /** A folder of skills this session loads, for this session only: `skills/<id>/SKILL.md`
+       *  (Agent Skills), gathered from the skill library for the character the agent wears.
+       *  The folder's name names the bundle (Claude Code loads it as a plugin). */
+      skillsDir?: string;
     },
   ): {
     command: string;

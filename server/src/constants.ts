@@ -222,6 +222,18 @@ export const MAX_CHARACTER_REPEAT = 1_000;
 // ── Task board ──────────────────────────────────────────────
 /** The task board's tasks, in the persistence dir (shared by both surfaces). */
 export const TASKS_FILE_NAME = 'tasks.json';
+/** The task board's quick tasks (tasks set up once, added with one press). */
+export const QUICK_TASKS_FILE_NAME = 'quick-tasks.json';
+
+// ── Skills ──────────────────────────────────────────────────
+/** The skill library: one folder per skill, SKILL.md inside (the Agent Skills format). */
+export const SKILLS_DIR_NAME = 'skills';
+/** Which characters have which skills, by the character's permanent id. */
+export const CHARACTER_SKILLS_FILE_NAME = 'character-skills.json';
+/** Where a character's skills are gathered for its agents to load: one folder per character,
+ *  each a plugin named after its last folder (the skills read as pixel-agents:<skill>). */
+export const SKILL_BUNDLES_DIR_NAME = 'skill-bundles';
+export const SKILL_BUNDLE_PLUGIN_NAME = 'pixel-agents';
 /** Where scripts (the task writer's) add and list tasks: Bearer-authenticated like hooks. */
 export const TASKS_API_PATH = '/api/tasks';
 /** The task command the task writer runs, bundled beside the hook scripts (dist/hooks/). */
@@ -238,6 +250,10 @@ export const TASK_PROMPT_SUBMIT_DELAY_MS = 150;
 /** How long an agent stays Done before the office ends its process (its session stays, and
  *  it wakes for a task or when pressed). `--sleep-after <minutes>`, 0 = never. */
 export const DEFAULT_SLEEP_AFTER_MINUTES = 10;
+
+// ── Quitting ────────────────────────────────────────────────
+/** Ctrl+C while agent sessions run only warns; a second one within this quits. */
+export const QUIT_CONFIRM_WINDOW_MS = 5_000;
 
 // ── Monitor ─────────────────────────────────────────────────
 /** Token totals per transcript, kept between runs so the monitor never re-reads a whole

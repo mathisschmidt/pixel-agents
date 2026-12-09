@@ -44,6 +44,8 @@ import { applyConsentChoice } from './providers/hook/consentExecutor.js';
 import { hooksConsentRequest } from './providers/hook/consentGate.js';
 import { claudeProvider, hookProviderById, hookProviders } from './providers/index.js';
 import { recentCharactersMessage, recordCharacterUse } from './recentCharacters.js';
+import { handleSkillClientMessage, skillsLoadedMessage } from './skills/skillLibrary.js';
+import { handleQuickTaskClientMessage, quickTasksLoadedMessage } from './taskBoard/quickTasks.js';
 import { handleTaskClientMessage, tasksLoadedMessage } from './taskBoard/taskBoard.js';
 import { taskWriterBrief } from './taskBoard/taskWriter.js';
 import {
@@ -215,6 +217,17 @@ export function handleClientMessage(
       // Shared with the VS Code adapter: every change is broadcast as tasksLoaded, which the
       // task dispatcher hears too.
       handleTaskClientMessage(msg, (message) => store.broadcast(message));
+      break;
+
+    case 'saveQuickTask':
+    case 'removeQuickTask':
+      handleQuickTaskClientMessage(msg, (message) => store.broadcast(message));
+      break;
+
+    case 'saveSkill':
+    case 'removeSkill':
+    case 'setCharacterSkills':
+      handleSkillClientMessage(msg, (message) => store.broadcast(message));
       break;
 
     case 'launchTaskWriter': {
@@ -667,6 +680,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   send(characterProfilesLoadedMessage());
   send(recentCharactersMessage());
   send({ ...tasksLoadedMessage() });
+  send({ ...quickTasksLoadedMessage() });
+  send({ ...skillsLoadedMessage() });
   if (cache) {
     send({ type: 'characterSpritesLoaded', characters: cache.characters.characters });
     if (cache.pets) {

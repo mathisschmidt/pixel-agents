@@ -884,8 +884,11 @@ export const VERSION_NOTICE_ABOVE_PX = 34;
 export const FURNITURE_PANELS: Readonly<Record<string, FurniturePanel>> = {
   TASK_BOARD: 'taskBoard',
   SERVER_RACK: 'monitor',
+  // The skill library is the office's books.
+  BOOKSHELF: 'skills',
+  DOUBLE_BOOKSHELF: 'skills',
 };
-export type FurniturePanel = 'taskBoard' | 'monitor';
+export type FurniturePanel = 'taskBoard' | 'monitor' | 'skills';
 
 // ── Task board ──────────────────────────────────────────────
 /** The board's columns, in order, and what each is called. */

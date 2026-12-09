@@ -57,6 +57,8 @@ import { overlayProjection } from './office/projection.js';
 import { getPetCount } from './office/sprites/petSpriteData.js';
 import { EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
 import { isBrowserRuntime, isE2E } from './runtime.js';
+import { SkillsModal } from './skills/SkillsModal.js';
+import { openSkillsPanel } from './skills/skillStore.js';
 import { TaskBoardModal } from './taskBoard/TaskBoardModal.js';
 import { installTestHooks } from './testHooks.js';
 import { transport } from './transport/index.js';
@@ -163,7 +165,8 @@ function App() {
   const [isMonitorOpen, setIsMonitorOpen] = useState(false);
   const openPanel = useCallback((panel: FurniturePanel) => {
     if (panel === 'taskBoard') setIsTaskBoardOpen(true);
-    else setIsMonitorOpen(true);
+    else if (panel === 'monitor') setIsMonitorOpen(true);
+    else openSkillsPanel();
   }, []);
   const openCharacters = useCallback(() => {
     setIsSettingsOpen(false);
@@ -990,6 +993,8 @@ function App() {
       {isCharactersOpen && !officeReadOnly && (
         <CharactersView phone={isMobile} onClose={closeCharacters} />
       )}
+
+      <SkillsModal readOnly={officeReadOnly} />
 
       <MonitorModal
         isOpen={isMonitorOpen}

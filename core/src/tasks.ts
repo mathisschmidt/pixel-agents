@@ -8,7 +8,7 @@
  */
 
 import { isRecord } from './isRecord.js';
-import type { Task, TaskState } from './messages.js';
+import type { QuickTask, Task, TaskState } from './messages.js';
 
 /** Every state, in the board's column order. */
 export const TASK_STATES = ['todo', 'doing', 'waiting', 'done'] as const satisfies TaskState[];
@@ -123,4 +123,46 @@ export function parseTasks(value: unknown): Task[] | null {
     tasks.push(task);
   }
   return tasks;
+}
+
+// ── Quick tasks ─────────────────────────────────────────────
+
+/** Upper bound on the quick tasks (each is a button on the board). */
+export const MAX_QUICK_TASKS = 40;
+/** Longest button label kept. */
+export const MAX_QUICK_TASK_LABEL_LENGTH = 40;
+
+/** A quick task from a loose value (an office's form, the file), or null without a title.
+ *  Its label defaults to its title; `id` is kept when it is one, else `newId` names it. */
+export function quickTaskFrom(input: unknown, newId?: () => string): QuickTask | null {
+  if (!isRecord(input)) return null;
+  const title = text(input.title, MAX_TASK_TITLE_LENGTH);
+  if (!title) return null;
+  const id = typeof input.id === 'string' && TASK_ID_RE.test(input.id) ? input.id : newId?.();
+  if (!id) return null;
+  const label =
+    text(input.label, MAX_QUICK_TASK_LABEL_LENGTH) || title.slice(0, MAX_QUICK_TASK_LABEL_LENGTH);
+  const role = text(input.role, MAX_ROLE_LENGTH);
+  return {
+    id,
+    label,
+    title,
+    details: text(input.details, MAX_TASK_DETAILS_LENGTH) ?? '',
+    ...(role ? { role } : {}),
+  };
+}
+
+/** The quick tasks from a loose value (quick-tasks.json): bad entries and repeated ids are
+ *  dropped; null when it is not a list at all. */
+export function parseQuickTasks(value: unknown): QuickTask[] | null {
+  if (!Array.isArray(value)) return null;
+  const seen = new Set<string>();
+  const quickTasks: QuickTask[] = [];
+  for (const entry of value.slice(0, MAX_QUICK_TASKS)) {
+    const quick = quickTaskFrom(entry);
+    if (!quick || seen.has(quick.id)) continue;
+    seen.add(quick.id);
+    quickTasks.push(quick);
+  }
+  return quickTasks;
 }
