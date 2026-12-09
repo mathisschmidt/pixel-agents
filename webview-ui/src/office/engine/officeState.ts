@@ -13,6 +13,7 @@ import {
   MAX_PET_ID_LENGTH,
   PET_HIT_HALF_WIDTH,
   PET_HIT_HEIGHT,
+  RUSH_HOLD_SEC,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
 import { contextUsedShare } from '../contextGauge.js';
@@ -106,6 +107,8 @@ export class OfficeState {
     return () => this.selectionListeners.delete(listener);
   }
   cameraFollowId: number | null = null;
+  /** The agent whose terminal is open (its character waits for the user), or null. */
+  private attendedAgentId: number | null = null;
   hoveredAgentId: number | null = null;
   hoveredTile: { col: number; row: number } | null = null;
   /** Maps "parentId:toolId" → sub-agent character ID (negative) */
@@ -925,8 +928,28 @@ export class OfficeState {
     this.rebuildFurnitureInstances();
   }
 
+  /** The agent whose terminal is open (null: none): its character stops and faces the
+   *  user while standing, stays put while seated, and the camera follows it. */
+  setAttendedAgent(id: number | null): void {
+    if (id === this.attendedAgentId) return;
+    this.attendedAgentId = id;
+    if (id !== null && this.characters.has(id)) this.cameraFollowId = id;
+  }
+
+  /** A prompt was just sent to this agent: its character runs to its desk and gets to work
+   *  there (at once if it is seated already), until its agent's status takes over. */
+  rushToSeat(id: number): void {
+    const ch = this.characters.get(id);
+    if (!ch || ch.asleep || ch.isSubagent || ch.isActive) return;
+    ch.rushTimer = RUSH_HOLD_SEC;
+    ch.running = ch.state !== CharacterState.TYPE;
+    ch.seatTimer = 0;
+  }
+
   setAgentActive(id: number, active: boolean): void {
     const ch = this.characters.get(id);
+    // The agent's own status now says what it does: a prompt's rush is over.
+    if (ch) ch.rushTimer = 0;
     if (ch) {
       const turnEnded = !active && ch.isActive;
       ch.isActive = active;
@@ -1230,6 +1253,8 @@ export class OfficeState {
 
     const toDelete: number[] = [];
     for (const ch of this.characters.values()) {
+      // Applied every frame, so a character that arrives after its terminal opened waits too.
+      ch.attended = ch.id === this.attendedAgentId && !ch.isSubagent;
       // Asleep: its eyes stay shut (opening within a blink of waking).
       if (ch.asleep) ch.blinkShut = Math.max(ch.blinkShut, ASLEEP_EYES_SHUT_SEC);
       else tickBlink(ch, dt, ch.state === CharacterState.TYPE);

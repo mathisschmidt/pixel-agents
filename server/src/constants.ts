@@ -196,6 +196,8 @@ export const STANDALONE_TOKEN_FILE_NAME = 'standalone-token';
 
 // ── ~/.pixel-agents Persistence ────────────────────────────
 export const PIXEL_AGENTS_DIR = '.pixel-agents';
+/** Names another folder for the data (dataDir.ts); the CLI's --data-dir sets it. */
+export const DATA_DIR_ENV = 'PIXEL_AGENTS_DATA_DIR';
 export const LAYOUT_FILE_NAME = 'layout.json';
 export const JSON_FILE_POLL_INTERVAL_MS = 2000;
 export const LAYOUT_REVISION_KEY = 'layoutRevision';

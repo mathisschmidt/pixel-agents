@@ -17,6 +17,7 @@ import {
   SERVER_REGISTRY_PROTOCOL_VERSION,
   SERVERS_DIR,
 } from './constants.js';
+import { dataDir } from './dataDir.js';
 import { createHttpServer } from './httpServer.js';
 import type { AgentMonitor } from './monitor/monitor.js';
 import type { ServerConfig, StandaloneAccess } from './serverConfig.js';
@@ -93,6 +94,7 @@ export class PixelAgentsServer {
           terminal: options?.ptyManager?.enabled ?? false,
           host,
           allowedHosts: normalizedAllowedHosts(options?.allowedHosts ?? []),
+          dataDir: dataDir(),
         };
 
     // Capability-based reuse: an embedded (VS Code) caller only reuses another

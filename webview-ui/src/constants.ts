@@ -10,6 +10,12 @@ export const MAX_ROWS = 64;
 // ── Character Animation ─────────────────────────────────────
 export const WALK_SPEED_PX_PER_SEC = 48;
 export const WALK_FRAME_DURATION_SEC = 0.15;
+/** A character sent to its desk by a prompt runs: this much faster, legs this much quicker. */
+export const RUN_SPEED_MULTIPLIER = 2.2;
+export const RUN_FRAME_SPEEDUP = 2;
+/** How long a prompt keeps a character heading for its desk (and typing there) before the
+ *  agent's own status, which normally arrives within a second, takes over. */
+export const RUSH_HOLD_SEC = 6;
 export const TYPE_FRAME_DURATION_SEC = 0.3;
 export const WANDER_PAUSE_MIN_SEC = 2.0;
 export const WANDER_PAUSE_MAX_SEC = 20.0;

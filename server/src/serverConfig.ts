@@ -1,4 +1,12 @@
-import { MAX_PORT, MIN_PORT, SERVER_REGISTRY_PROTOCOL_VERSION } from './constants.js';
+import * as os from 'os';
+import * as path from 'path';
+
+import {
+  MAX_PORT,
+  MIN_PORT,
+  PIXEL_AGENTS_DIR,
+  SERVER_REGISTRY_PROTOCOL_VERSION,
+} from './constants.js';
 
 /** Minimum fields the hook producer needs to contact a server. Kept separate
  *  from ServerConfig so the new hook script can still reach an old server via
@@ -23,6 +31,9 @@ export interface StandaloneAccess {
   host: string;
   /** Normalized, sorted `--allowed-host` names. */
   allowedHosts: string[];
+  /** The data folder it serves (absent in records from before it could change: the
+   *  default one). */
+  dataDir?: string;
 }
 
 /** Complete per-server discovery record stored in the multi-server registry. */
@@ -40,6 +51,9 @@ export interface ServerConfig extends ServerTarget {
 
 /** Whether a running server's access matches what this launch asked for.
  *  Embedded servers carry none and match each other. */
+/** The data folder a record without one served. */
+const defaultDataDir = (): string => path.join(os.homedir(), PIXEL_AGENTS_DIR);
+
 export function sameStandaloneAccess(
   running: StandaloneAccess | undefined,
   wanted: StandaloneAccess | undefined,
@@ -49,7 +63,9 @@ export function sameStandaloneAccess(
     running.terminal === wanted.terminal &&
     running.host === wanted.host &&
     running.allowedHosts.length === wanted.allowedHosts.length &&
-    running.allowedHosts.every((h, i) => h === wanted.allowedHosts[i])
+    running.allowedHosts.every((h, i) => h === wanted.allowedHosts[i]) &&
+    // Another office's data is another office: never reuse a server across data folders.
+    (running.dataDir ?? defaultDataDir()) === (wanted.dataDir ?? defaultDataDir())
   );
 }
 
@@ -59,7 +75,8 @@ function isStandaloneAccess(value: unknown): value is StandaloneAccess {
     typeof value.terminal === 'boolean' &&
     typeof value.host === 'string' &&
     Array.isArray(value.allowedHosts) &&
-    value.allowedHosts.every((h) => typeof h === 'string')
+    value.allowedHosts.every((h) => typeof h === 'string') &&
+    (value.dataDir === undefined || typeof value.dataDir === 'string')
   );
 }
 

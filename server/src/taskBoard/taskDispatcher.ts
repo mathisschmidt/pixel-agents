@@ -100,7 +100,10 @@ export class TaskDispatcher {
 
   private orphanTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Tasks held by agents that aren't in the office go back to To do. */
+  /** Tasks held by agents that aren't in the office go back to To do, and so does a doing
+   *  task whose agent is asleep (the server stopped under it): the next pass wakes that agent
+   *  on it again, since it is the role's sleeper. A task waiting on the user stays with its
+   *  sleeping agent: the user's answer wakes it. */
   private releaseOrphans(): void {
     this.orphanTimer = null;
     if (this.disposed) return;
@@ -108,7 +111,9 @@ export class TaskDispatcher {
       const orphans = tasks.filter(
         (t) =>
           (t.state === 'doing' || t.state === 'waiting') &&
-          (t.agentId === undefined || !this.store.has(t.agentId)),
+          (t.agentId === undefined ||
+            !this.store.has(t.agentId) ||
+            (t.state === 'doing' && this.delivery.isAsleep?.(t.agentId) === true)),
       );
       if (orphans.length === 0) return null;
       for (const task of orphans) {
@@ -277,12 +282,12 @@ export class TaskDispatcher {
   }
 
   /**
-   * Launch an agent for each To do task whose role no agent in the office has (one per role:
-   * the next tasks of that role wait for it). Deferred: it runs after the broadcast that
+   * Staff each To do task's role no live agent has: wake a sleeping agent of it, else launch
+   * one (one per role: the next tasks of that role wait for it). Deferred: it runs after the broadcast that
    * prompted it has reached every listener.
    */
   private wakeForWaitingTasks(): void {
-    if (!this.delivery.launch || this.wakeQueued) return;
+    if ((!this.delivery.launch && !this.delivery.wake) || this.wakeQueued) return;
     this.wakeQueued = true;
     setTimeout(() => {
       this.wakeQueued = false;

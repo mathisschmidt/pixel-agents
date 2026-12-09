@@ -1,8 +1,8 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
-import { JSON_FILE_POLL_INTERVAL_MS, PIXEL_AGENTS_DIR } from './constants.js';
+import { JSON_FILE_POLL_INTERVAL_MS } from './constants.js';
+import { dataPath } from './dataDir.js';
 
 export interface JsonFileWatcher {
   dispose(): void;
@@ -153,7 +153,7 @@ export function cachedJsonFile<T>(opts: {
   fallback: () => T;
 }): CachedJsonFile<T> {
   let cache: { filePath: string; value: T } | null = null;
-  const filePath = () => path.join(os.homedir(), PIXEL_AGENTS_DIR, opts.fileName);
+  const filePath = () => dataPath(opts.fileName);
   function readFromDisk(file: string): T {
     try {
       if (fs.existsSync(file)) {

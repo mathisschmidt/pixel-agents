@@ -28,6 +28,7 @@ import {
   readConfig,
 } from './configPersistence.js';
 import {
+  DATA_DIR_ENV,
   DEFAULT_SLEEP_AFTER_MINUTES,
   MAX_PORT,
   MIN_PORT,
@@ -35,6 +36,7 @@ import {
   TERMINAL_DISABLED_BY_FLAG_REASON,
   WILDCARD_HOSTNAMES,
 } from './constants.js';
+import { dataDir, resolveDataDir } from './dataDir.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { hostDirectory } from './hostDirectory.js';
 import { AgentMonitor } from './monitor/monitor.js';
@@ -90,6 +92,8 @@ export interface CliArgs {
   /** --sleep-after <minutes>: how long an agent stays Done before its process is ended
    *  (it sleeps; its session stays). 0 = never. */
   sleepAfterMinutes: number;
+  /** --data-dir <path>: where the data is kept (default ~/.pixel-agents; see dataDir.ts). */
+  dataDir?: string;
 }
 
 /** Thrown by parseArgs on an invalid --port. Kept separate from process.exit so
@@ -149,6 +153,13 @@ export function parseArgs(argv: string[]): CliArgs {
       args.ptyHost = true;
       args.ptyHostSocket = path.resolve(raw);
       i++;
+    } else if (argv[i] === '--data-dir') {
+      const raw = argv[i + 1];
+      if (!raw || raw.startsWith('--')) {
+        throw new CliArgsError('--data-dir needs a folder: --data-dir ~/my-office');
+      }
+      args.dataDir = resolveDataDir(raw);
+      i++;
     } else if (argv[i] === '--sleep-after') {
       const raw = argv[i + 1];
       const minutes = Number(raw);
@@ -177,6 +188,9 @@ Options:
                         (e.g. to update it) leaves agents running
   --pty-host-socket <path>
                         That process's socket (implies --pty-host)
+  --data-dir <path>     Keep the office's data (layout, characters, tasks, skills,
+                        settings, agents) in this folder instead of ~/.pixel-agents
+                        (also: the ${DATA_DIR_ENV} environment variable)
   --sleep-after <minutes>
                         Put an agent to sleep once it stays Done this long: its
                         process ends, its session stays, and it wakes for a task
@@ -307,6 +321,9 @@ async function main(): Promise<void> {
     console.error(`[Pixel Agents] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
+  // Before anything reads the data: every reader asks dataDir(), which reads this.
+  if (args.dataDir) process.env[DATA_DIR_ENV] = args.dataDir;
+  if (process.env[DATA_DIR_ENV]) console.log(`[Pixel Agents] Data folder: ${dataDir()}`);
 
   // dist/ contains both the CLI bundle and the assets/ + webview/ directories
   const distRoot = __dirname;

@@ -9,12 +9,11 @@
  */
 
 import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 
 import { isRecord } from '../../../core/src/isRecord.js';
 import type { TokenTotals } from '../../../core/src/messages.js';
-import { PIXEL_AGENTS_DIR, TOKEN_READ_CHUNK, TOKEN_USAGE_FILE_NAME } from '../constants.js';
+import { TOKEN_READ_CHUNK, TOKEN_USAGE_FILE_NAME } from '../constants.js';
+import { dataPath } from '../dataDir.js';
 import { writeJsonAtomic } from '../jsonFileWatcher.js';
 
 /** What is known of one transcript. */
@@ -98,11 +97,11 @@ let cache: Map<string, TranscriptTokens> | null = null;
 let cacheHome = '';
 let dirty = false;
 
-const cacheFile = () => path.join(os.homedir(), PIXEL_AGENTS_DIR, TOKEN_USAGE_FILE_NAME);
+const cacheFile = () => dataPath(TOKEN_USAGE_FILE_NAME);
 
 function loadCache(): Map<string, TranscriptTokens> {
-  if (cache && cacheHome === os.homedir()) return cache;
-  cacheHome = os.homedir();
+  if (cache && cacheHome === cacheFile()) return cache;
+  cacheHome = cacheFile();
   cache = new Map();
   try {
     const raw: unknown = JSON.parse(fs.readFileSync(cacheFile(), 'utf-8'));

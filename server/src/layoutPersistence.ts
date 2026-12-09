@@ -1,12 +1,11 @@
 import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 
-import { LAYOUT_FILE_NAME, LAYOUT_REVISION_KEY, PIXEL_AGENTS_DIR } from './constants.js';
+import { LAYOUT_FILE_NAME, LAYOUT_REVISION_KEY } from './constants.js';
+import { dataPath } from './dataDir.js';
 import { type JsonFileWatcher, watchJsonFile, writeJsonAtomic } from './jsonFileWatcher.js';
 
 function getLayoutFilePath(): string {
-  return path.join(os.homedir(), PIXEL_AGENTS_DIR, LAYOUT_FILE_NAME);
+  return dataPath(LAYOUT_FILE_NAME);
 }
 
 export function readLayoutFromFile(): Record<string, unknown> | null {

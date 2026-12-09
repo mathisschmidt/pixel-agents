@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 
+import { MAX_ROLE_LENGTH } from '../../../../core/src/tasks.js';
 import { Button } from '../../components/ui/Button.js';
 import { ColorPicker } from '../../components/ui/ColorPicker.js';
 import { Dropdown, DropdownItem } from '../../components/ui/Dropdown.js';
@@ -85,6 +86,8 @@ interface EditorToolbarProps {
   onRemoveArea: (label: string) => void;
   onRenameArea: (oldLabel: string, newLabel: string) => void;
   onAreaColorChange: (label: string, color: string) => void;
+  /** The room's role: its agents', and what a task board in it puts tasks up for. */
+  onAreaRoleChange: (label: string, role: string) => void;
   onAreaMappingChange: (directoryName: string, areaLabel: string, action: 'add' | 'remove') => void;
 }
 
@@ -131,6 +134,7 @@ export function EditorToolbar({
   onRemoveArea,
   onRenameArea,
   onAreaColorChange,
+  onAreaRoleChange,
   onAreaMappingChange,
   className = '',
 }: EditorToolbarProps) {
@@ -461,6 +465,7 @@ export function EditorToolbar({
                   onRename={(newLabel) => onRenameArea(area.label, newLabel)}
                   onRemove={() => onRemoveArea(area.label)}
                   onColorChange={(c) => onAreaColorChange(area.label, c)}
+                  onRoleChange={(role) => onAreaRoleChange(area.label, role)}
                   directories={directories}
                   areaMappings={areaMappings}
                   onAreaMappingChange={onAreaMappingChange}
@@ -758,6 +763,7 @@ function AreaCard({
   onRename,
   onRemove,
   onColorChange,
+  onRoleChange,
   directories,
   areaMappings,
   onAreaMappingChange,
@@ -768,6 +774,7 @@ function AreaCard({
   onRename: (newLabel: string) => void;
   onRemove: () => void;
   onColorChange: (color: string) => void;
+  onRoleChange: (role: string) => void;
   directories: { name: string; path: string }[];
   areaMappings: Record<string, string[]>;
   onAreaMappingChange: (directoryName: string, areaLabel: string, action: 'add' | 'remove') => void;
@@ -775,6 +782,12 @@ function AreaCard({
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(area.label);
   const [addFolderOpen, setAddFolderOpen] = useState(false);
+  const [roleDraft, setRoleDraft] = useState(area.role ?? '');
+  useEffect(() => setRoleDraft(area.role ?? ''), [area.role]);
+  // One undo step per edit: committed when the field is left, not per key.
+  const commitRole = () => {
+    if (roleDraft.trim() !== (area.role ?? '')) onRoleChange(roleDraft);
+  };
 
   const mappedFolders = useMemo(
     () =>
@@ -856,6 +869,22 @@ function AreaCard({
           x
         </Button>
       </div>
+
+      <input
+        type="text"
+        value={roleDraft}
+        maxLength={MAX_ROLE_LENGTH}
+        placeholder="+ Role of its agents"
+        aria-label={`Role of the ${area.label} room`}
+        title="The role of the agents working here: a task board in this room puts its tasks up for it"
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => setRoleDraft(e.target.value)}
+        onBlur={commitRole}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        }}
+        className="text-xs py-1 px-4 bg-bg border border-dashed border-border rounded-none text-text"
+      />
 
       <div className="flex flex-col gap-2 max-h-80 overflow-y-auto pixel-scrollbar">
         {mappedFolders.length === 0 ? (

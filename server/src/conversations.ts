@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
 import { isRecord } from '../../core/src/isRecord.js';
@@ -20,8 +19,8 @@ import {
   CONVERSATIONS_LIMIT_MAX,
   CONVERSATIONS_PER_DIRECTORY,
   NEW_CONVERSATION_TITLE,
-  PIXEL_AGENTS_DIR,
 } from './constants.js';
+import { dataPath } from './dataDir.js';
 import { transcriptSuffix } from './directorySuggestions.js';
 import { writeJsonAtomic } from './jsonFileWatcher.js';
 import type { AgentState } from './types.js';
@@ -47,7 +46,7 @@ export type ConversationLook = Omit<AgentLook, 'id'> & {
 type Looks = Record<string, ConversationLook>;
 
 function looksPath(): string {
-  return path.join(os.homedir(), PIXEL_AGENTS_DIR, CONVERSATIONS_FILE_NAME);
+  return dataPath(CONVERSATIONS_FILE_NAME);
 }
 
 function readLooks(): Looks {

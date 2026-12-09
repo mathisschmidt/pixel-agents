@@ -13,6 +13,10 @@ declare global {
         agentName?: string;
         bubbleType: 'permission' | 'waiting' | 'sleep' | null;
         asleep?: boolean;
+        attended?: boolean;
+        running?: boolean;
+        state?: string;
+        dir?: number | string;
         waitingAwaitingInput?: boolean;
         isHeadless?: boolean;
         isGreeter?: boolean;
@@ -154,6 +158,10 @@ export function installTestHooks(officeStateRef: { current: OfficeState | null }
       agentName: ch.agentName,
       bubbleType: ch.bubbleType,
       asleep: ch.asleep,
+      attended: ch.attended,
+      running: ch.running,
+      state: ch.state,
+      dir: ch.dir,
       waitingAwaitingInput: ch.waitingAwaitingInput,
       isHeadless: ch.isHeadless,
       isGreeter: ch.isGreeter,

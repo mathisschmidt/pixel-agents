@@ -9,7 +9,7 @@
  * office shows the same board.
  */
 
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 
 import type { QuickTask, Task, TaskState } from '../../../core/src/messages.js';
 import {
@@ -19,13 +19,22 @@ import {
   normalizeRole,
 } from '../../../core/src/tasks.js';
 import { useCast } from '../characters/castStore.js';
+import { ArmedButton } from '../characters/ui/ArmedButton.js';
 import { CharacterMugShot } from '../components/CharacterMugShot.js';
 import { Button } from '../components/ui/Button.js';
 import { Modal } from '../components/ui/Modal.js';
 import { PixelIcon } from '../components/ui/PixelIcon.js';
+import { PixelText } from '../components/ui/PixelText.js';
 import { TASK_COLUMNS, TASK_STATE_COLORS } from '../constants.js';
+import { timeAgo } from '../conversations/timeAgo.js';
 import { transport } from '../transport/index.js';
 import { useQuickTasks, useTasks } from './taskStore.js';
+
+/** The room a task board stands in (a layout Area) and its role: the board is that room's. */
+export interface TaskBoardRoom {
+  name: string;
+  role?: string;
+}
 
 /** What the board shows of an agent working a task. */
 export interface TaskAgent {
@@ -36,6 +45,9 @@ export interface TaskAgent {
 
 interface TaskBoardModalProps {
   isOpen: boolean;
+  /** The room of the board pressed: its new tasks go to the room's role, and it shows that
+   *  role's tasks. Null: the office's board, every task. */
+  room?: TaskBoardRoom | null;
   onClose: () => void;
   /** A read-only office shows the board but changes nothing. */
   readOnly: boolean;
@@ -51,6 +63,7 @@ const FIELD = 'text-sm py-2 px-4 bg-bg border-2 border-border rounded-none text-
 
 export function TaskBoardModal({
   isOpen,
+  room = null,
   onClose,
   readOnly,
   canLaunchWriter,
@@ -67,6 +80,22 @@ export function TaskBoardModal({
   const [label, setLabel] = useState('');
   const [editing, setEditing] = useState<QuickTask | null>(null);
   const [editQuick, setEditQuick] = useState(false);
+  // The task opened to read and change (its id), shown in place of the columns.
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const openTask = openTaskId ? tasks.find((t) => t.id === openTaskId) : undefined;
+  // A room's board: its role preset, its tasks shown (every room's on demand).
+  const roomRole = room?.role?.trim() ?? '';
+  const [everyRoom, setEveryRoom] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    setRole(roomRole);
+    setEveryRoom(false);
+    setOpenTaskId(null);
+  }, [isOpen, room, roomRole]);
+  const shownTasks =
+    roomRole && !everyRoom
+      ? tasks.filter((t) => normalizeRole(t.role) === normalizeRole(roomRole))
+      : tasks;
 
   // The roles the cast has, one spelling each: what a task can be put up for.
   const roles = useMemo(() => {
@@ -75,8 +104,10 @@ export function TaskBoardModal({
       const key = normalizeRole(profile.role);
       if (key && !byKey.has(key)) byKey.set(key, profile.role!.trim());
     }
+    const key = normalizeRole(room?.role);
+    if (key && !byKey.has(key)) byKey.set(key, room!.role!.trim());
     return [...byKey.values()];
-  }, [cast.profiles]);
+  }, [cast.profiles, room]);
 
   const add = (event: FormEvent) => {
     event.preventDefault();
@@ -133,15 +164,49 @@ export function TaskBoardModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Task board" className="w-[min(1100px,100%)]">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={room ? `Task board · ${room.name}` : 'Task board'}
+      className="w-[min(1100px,100%)]"
+    >
       <div data-testid="task-board" className="flex flex-col gap-10 px-10 pb-6">
         <p className="text-sm text-text-muted">
           An agent whose character has a task's role picks it up once it is done with its turn, and
           a role nobody in the office has gets an agent. Give characters a role in the Characters
           view.
         </p>
+        {room && (
+          <p
+            className="text-sm text-text-muted m-0 flex flex-wrap items-center gap-6"
+            data-testid="task-board-room"
+          >
+            {roomRole ? (
+              <span>
+                This is the {room.name} room's board: new tasks go to its role,{' '}
+                <span className="text-text">{roomRole}</span>
+                {everyRoom ? ', and every room’s tasks are shown.' : ', and it shows its tasks.'}
+              </span>
+            ) : (
+              <span>
+                This board stands in the {room.name} room, which has no role yet: give it one in the
+                layout editor's Areas.
+              </span>
+            )}
+            {roomRole && (
+              <Button
+                size="sm"
+                variant={everyRoom ? 'active' : 'ghost'}
+                aria-pressed={everyRoom}
+                onClick={() => setEveryRoom((v) => !v)}
+              >
+                Every room's tasks
+              </Button>
+            )}
+          </p>
+        )}
 
-        {!readOnly && (
+        {!readOnly && !openTask && (
           <QuickTaskBar
             quickTasks={quickTasks}
             editing={editQuick}
@@ -155,7 +220,7 @@ export function TaskBoardModal({
           />
         )}
 
-        {!readOnly && (
+        {!readOnly && !openTask && (
           <form
             onSubmit={add}
             aria-label="New task"
@@ -247,18 +312,29 @@ export function TaskBoardModal({
           </form>
         )}
 
-        <div className="grid gap-6 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
-          {TASK_COLUMNS.map((column) => (
-            <TaskColumn
-              key={column.state}
-              state={column.state}
-              label={column.label}
-              tasks={tasks.filter((t) => t.state === column.state)}
-              readOnly={readOnly}
-              agentOf={agentOf}
-            />
-          ))}
-        </div>
+        {openTask ? (
+          <TaskDetail
+            key={openTask.id}
+            task={openTask}
+            roles={roles}
+            readOnly={readOnly}
+            agentOf={agentOf}
+            onClose={() => setOpenTaskId(null)}
+          />
+        ) : (
+          <div className="grid gap-6 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
+            {TASK_COLUMNS.map((column) => (
+              <TaskColumn
+                key={column.state}
+                state={column.state}
+                label={column.label}
+                tasks={shownTasks.filter((t) => t.state === column.state)}
+                agentOf={agentOf}
+                onOpen={setOpenTaskId}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -268,14 +344,14 @@ function TaskColumn({
   state,
   label,
   tasks,
-  readOnly,
   agentOf,
+  onOpen,
 }: {
   state: TaskState;
   label: string;
   tasks: Task[];
-  readOnly: boolean;
   agentOf: (agentId: number) => TaskAgent | undefined;
+  onOpen: (taskId: string) => void;
 }) {
   // Done: the newest on top; elsewhere the oldest first, the order agents take them in.
   const shown = state === 'done' ? [...tasks].reverse() : tasks;
@@ -288,40 +364,43 @@ function TaskColumn({
       <header className="flex items-center gap-4 text-sm">
         <span className="inline-block w-8 h-8" style={{ background: TASK_STATE_COLORS[state] }} />
         <span className="text-text">{label}</span>
-        <span className="ml-auto text-text-muted">{tasks.length}</span>
+        <span className="ml-auto text-text-muted">
+          <PixelText text={String(tasks.length)} />
+        </span>
       </header>
       {shown.length === 0 && <span className="text-xs text-text-muted">Nothing here</span>}
       {shown.map((task) => (
-        <TaskCard key={task.id} task={task} readOnly={readOnly} agentOf={agentOf} />
+        <TaskCard key={task.id} task={task} agentOf={agentOf} onOpen={() => onOpen(task.id)} />
       ))}
     </section>
   );
 }
 
+/** A task on the board: pressing it opens it, to read it whole and change it. */
 function TaskCard({
   task,
-  readOnly,
   agentOf,
+  onOpen,
 }: {
   task: Task;
-  readOnly: boolean;
   agentOf: (agentId: number) => TaskAgent | undefined;
+  onOpen: () => void;
 }) {
   const agent = task.agentId !== undefined ? agentOf(task.agentId) : undefined;
-  const move = (state: TaskState) => transport.send({ type: 'updateTask', id: task.id, state });
   return (
-    <article
+    <button
+      type="button"
       aria-label={task.title}
-      className="flex flex-col gap-3 p-4 bg-bg border-2 border-border shadow-pixel"
+      data-testid="task-card"
+      onClick={onOpen}
+      className="flex flex-col gap-3 p-4 bg-bg border-2 border-border shadow-pixel text-left cursor-pointer hover:border-text-muted"
       style={{ borderLeftColor: TASK_STATE_COLORS[task.state] }}
     >
       <span className="text-sm text-text break-words">{task.title}</span>
       {task.details && (
-        <span className="text-xs text-text-muted break-words line-clamp-3" title={task.details}>
-          {task.details}
-        </span>
+        <span className="text-xs text-text-muted break-words line-clamp-3">{task.details}</span>
       )}
-      <div className="flex flex-wrap items-center gap-4 text-xs text-text-muted">
+      <span className="flex flex-wrap items-center gap-4 text-xs text-text-muted">
         <span className="px-3 border border-border">{task.role || 'any role'}</span>
         {agent && (
           <span className="inline-flex items-center gap-3" title={agent.label}>
@@ -329,30 +408,175 @@ function TaskCard({
             {agent.label}
           </span>
         )}
+      </span>
+    </button>
+  );
+}
+
+/** "5m ago", "3h ago"; a moment ago or a date as timeAgo writes them ("NOW", "OCT 13"). */
+const ago = (at: number, now: number): string => {
+  const when = timeAgo(at, now);
+  return /^\d+[mhd]$/.test(when) ? `${when} ago` : when;
+};
+
+/**
+ * One task, whole: its text, role and column to change, who works it, when it came. Saving
+ * sends what changed (updateTask); the board redraws from the answer. Moving it back to To do
+ * frees it from its agent, as on the server.
+ */
+function TaskDetail({
+  task,
+  roles,
+  readOnly,
+  agentOf,
+  onClose,
+}: {
+  task: Task;
+  roles: readonly string[];
+  readOnly: boolean;
+  agentOf: (agentId: number) => TaskAgent | undefined;
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState(task.title);
+  const [details, setDetails] = useState(task.details);
+  const [role, setRole] = useState(task.role ?? '');
+  const [state, setState] = useState<TaskState>(task.state);
+  const [now] = useState(() => Date.now());
+  const agent = task.agentId !== undefined ? agentOf(task.agentId) : undefined;
+  // The role it has stays offered even if no character has it any more.
+  const roleChoices = role && !roles.includes(role) ? [role, ...roles] : roles;
+  const changes = {
+    ...(title.trim() && title.trim() !== task.title ? { title: title.trim() } : {}),
+    ...(details.trim() !== task.details ? { details: details.trim() } : {}),
+    ...(role !== (task.role ?? '') ? { role } : {}),
+    ...(state !== task.state ? { state } : {}),
+  };
+  const dirty = Object.keys(changes).length > 0;
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (!dirty || !title.trim()) return;
+    transport.send({ type: 'updateTask', id: task.id, ...changes });
+    onClose();
+  };
+
+  return (
+    <form
+      onSubmit={save}
+      aria-label={`Task ${task.title}`}
+      data-testid="task-detail"
+      className="flex flex-col gap-6 p-8 border-2 border-border bg-bg-dark"
+      style={{ borderLeftColor: TASK_STATE_COLORS[task.state] }}
+    >
+      <div className="flex items-center gap-6">
+        <Button type="button" size="sm" variant="ghost" icon="prev" onClick={onClose}>
+          Board
+        </Button>
+        <span className="text-xs text-text-muted ml-auto">
+          <PixelText text={`added ${ago(task.createdAt, now)}`} smaller />
+          {task.updatedAt !== task.createdAt && (
+            <>
+              {' · '}
+              <PixelText text={`changed ${ago(task.updatedAt, now)}`} smaller />
+            </>
+          )}
+        </span>
+      </div>
+      <label className="flex flex-col gap-2 text-xs text-text-muted">
+        Title
+        <input
+          type="text"
+          value={title}
+          disabled={readOnly}
+          maxLength={MAX_TASK_TITLE_LENGTH}
+          onChange={(e) => setTitle(e.target.value)}
+          className={FIELD}
+        />
+      </label>
+      <label className="flex flex-col gap-2 text-xs text-text-muted">
+        Details
+        <textarea
+          value={details}
+          disabled={readOnly}
+          rows={8}
+          maxLength={MAX_TASK_DETAILS_LENGTH}
+          placeholder="What to do, where, what should come back"
+          onChange={(e) => setDetails(e.target.value)}
+          className={`${FIELD} resize-y`}
+        />
+      </label>
+      <div className="flex flex-wrap gap-8">
+        <label className="flex flex-col gap-2 text-xs text-text-muted">
+          Role
+          <select
+            value={role}
+            disabled={readOnly}
+            onChange={(e) => setRole(e.target.value)}
+            className={FIELD}
+          >
+            <option value="">Any role</option>
+            {roleChoices.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-2 text-xs text-text-muted">
+          Column
+          <select
+            value={state}
+            disabled={readOnly}
+            onChange={(e) => setState(e.target.value as TaskState)}
+            className={FIELD}
+          >
+            {TASK_COLUMNS.map((c) => (
+              <option key={c.state} value={c.state}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex flex-col gap-2 text-xs text-text-muted">
+          Agent
+          {agent ? (
+            <span className="inline-flex items-center gap-3 text-sm text-text py-2">
+              <CharacterMugShot palette={agent.palette} repeat={agent.repeat} zoom={1} />
+              {agent.label}
+            </span>
+          ) : (
+            <span className="text-sm py-2">
+              {task.state === 'todo' ? 'Not picked up yet' : 'None'}
+            </span>
+          )}
+        </div>
       </div>
       {!readOnly && (
-        <div className="flex gap-2 justify-end">
-          {task.state !== 'todo' && (
-            <Button size="sm" variant="ghost" title="Back to To do" onClick={() => move('todo')}>
-              To do
-            </Button>
-          )}
-          {task.state !== 'done' && (
-            <Button size="sm" variant="ghost" title="Mark it done" onClick={() => move('done')}>
-              <PixelIcon name="check" />
-            </Button>
-          )}
+        <div className="flex flex-wrap items-center gap-6">
           <Button
-            size="sm"
-            variant="ghost"
-            title="Take it off the board"
-            onClick={() => transport.send({ type: 'removeTask', id: task.id })}
+            type="submit"
+            variant="accent"
+            size="md"
+            icon="save"
+            disabled={!dirty || !title.trim()}
           >
-            <PixelIcon name="close" />
+            Save
           </Button>
+          <Button type="button" size="md" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <ArmedButton
+            className="ml-auto text-sm py-2 px-8 border-2 border-border bg-btn-bg cursor-pointer"
+            label="Delete"
+            confirmLabel="Press again to delete"
+            onConfirm={() => {
+              transport.send({ type: 'removeTask', id: task.id });
+              onClose();
+            }}
+          />
         </div>
       )}
-    </article>
+    </form>
   );
 }
 

@@ -1,3 +1,4 @@
+import { MAX_ROLE_LENGTH } from '../../../../core/src/tasks.js';
 import type { ColorValue } from '../../components/ui/types.js';
 import { DEFAULT_NEUTRAL_COLOR } from '../../constants.js';
 import { getCatalogEntry, getRotatedType, getToggledType } from '../layout/furnitureCatalog.js';
@@ -712,6 +713,29 @@ export function updateAreaColor(layout: OfficeLayout, label: string, color: stri
   if (existing[idx].color === color) return layout;
   const areas = existing.map((a, i) => (i === idx ? { ...a, color } : a));
   return { ...layout, areas };
+}
+
+/** Set an Area's role (its agents', its task board's); empty removes it. */
+export function updateAreaRole(layout: OfficeLayout, label: string, role: string): OfficeLayout {
+  const existing = layout.areas ?? [];
+  const idx = existing.findIndex((a) => a.label === label);
+  if (idx === -1) return layout;
+  const trimmed = role.trim().replace(/\s+/g, ' ').slice(0, MAX_ROLE_LENGTH);
+  if ((existing[idx].role ?? '') === trimmed) return layout;
+  const areas = existing.map((a, i) => {
+    if (i !== idx) return a;
+    const next: AreaDefinition = { label: a.label, color: a.color };
+    if (trimmed) next.role = trimmed;
+    return next;
+  });
+  return { ...layout, areas };
+}
+
+/** The Area covering a tile, if any. */
+export function areaAt(layout: OfficeLayout, col: number, row: number): AreaDefinition | undefined {
+  if (col < 0 || row < 0 || col >= layout.cols || row >= layout.rows) return undefined;
+  const label = layout.areaTiles?.[row * layout.cols + col];
+  return label ? layout.areas?.find((a) => a.label === label) : undefined;
 }
 
 export type ExpandDirection = 'left' | 'right' | 'up' | 'down';

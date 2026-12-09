@@ -45,8 +45,9 @@ function panelAt(layout: OfficeLayout, col: number, row: number): FurniturePanel
 interface OfficeCanvasProps {
   officeState: OfficeState;
   onClick: (agentId: number) => void;
-  /** Furniture that opens a panel was pressed in the office (not while editing the layout). */
-  onOpenPanel?: (panel: FurniturePanel) => void;
+  /** Furniture that opens a panel was pressed in the office (not while editing the layout),
+   *  on this tile (a task board's room is where it stands). */
+  onOpenPanel?: (panel: FurniturePanel, tile: { col: number; row: number }) => void;
   isEditMode: boolean;
   editorState: EditorState;
   onEditorTileAction: (col: number, row: number) => void;
@@ -676,8 +677,8 @@ export function OfficeCanvas({
       const panel = pressedTile
         ? panelAt(officeState.getLayout(), pressedTile.col, pressedTile.row)
         : null;
-      if (onOpenPanel && panel) {
-        onOpenPanel(panel);
+      if (onOpenPanel && panel && pressedTile) {
+        onOpenPanel(panel, pressedTile);
         return;
       }
 

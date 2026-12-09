@@ -10,17 +10,12 @@
  */
 
 import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 
 import type { UsageBridgeStatus, UsageLimits, UsageWindow } from '../../core/src/messages.js';
 import type { HookProvider, ReportedUsage } from '../../core/src/provider.js';
-import {
-  PIXEL_AGENTS_DIR,
-  USAGE_LIMITS_FILE_NAME,
-  USAGE_UNCHANGED_REFRESH_MS,
-} from './constants.js';
+import { USAGE_LIMITS_FILE_NAME, USAGE_UNCHANGED_REFRESH_MS } from './constants.js';
+import { dataPath } from './dataDir.js';
 import { writeJsonAtomic } from './jsonFileWatcher.js';
 import { hookProviders } from './providers/index.js';
 import { isRecord } from './serverConfig.js';
@@ -39,7 +34,7 @@ export const PRIVILEGED_BROADCAST_TYPES: ReadonlySet<string> = new Set([
 let cache: Record<string, StoredUsage> | null = null;
 
 function usageFilePath(): string {
-  return path.join(os.homedir(), PIXEL_AGENTS_DIR, USAGE_LIMITS_FILE_NAME);
+  return dataPath(USAGE_LIMITS_FILE_NAME);
 }
 
 function isWindow(value: unknown): value is UsageWindow {

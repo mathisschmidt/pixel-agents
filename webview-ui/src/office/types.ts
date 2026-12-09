@@ -145,6 +145,9 @@ export interface AreaDefinition {
   label: string;
   /** Hex color (e.g. "#ff6b6b"). RGB only — alpha applied at render time. */
   color: string;
+  /** The role of the agents working in this room: a task board standing in it puts its new
+   *  tasks up for this role and shows this role's tasks. Absent = none. */
+  role?: string;
 }
 
 export interface OfficeLayout {
@@ -212,6 +215,14 @@ export interface Character extends Blinker {
   /** Asleep (standalone): the office ended its process; it dozes in its seat under a Zz
    *  bubble until a task or a press wakes it. */
   asleep?: boolean;
+  /** Its terminal is the one open: standing, it stops where it is and faces the user;
+   *  seated, it stays put. */
+  attended?: boolean;
+  /** A prompt was just sent to it: it heads for its desk and types there until this runs out
+   *  or its agent's status says otherwise (seconds). */
+  rushTimer?: number;
+  /** Running (to its desk, sent by a prompt): faster steps, quicker legs. */
+  running?: boolean;
   /** Assigned seat uid, or null if no seat */
   seatId: string | null;
   /** Active speech bubble type, or null if none showing */

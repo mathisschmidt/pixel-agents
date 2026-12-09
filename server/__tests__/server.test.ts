@@ -261,7 +261,20 @@ describe('PixelAgentsServer', () => {
       terminal: true,
       host: '127.0.0.1',
       allowedHosts: ['a.example', 'b.example'],
+      dataDir: path.join(os.homedir(), '.pixel-agents'),
     });
+  });
+
+  it('never reuses a server that keeps its data in another folder', async () => {
+    const config1 = await server.start({ embedded: false });
+    const other = new PixelAgentsServer();
+    process.env.PIXEL_AGENTS_DATA_DIR = path.join(os.tmpdir(), 'pxl-other-office');
+    try {
+      expect((await other.start({ embedded: false })).port).not.toBe(config1.port);
+    } finally {
+      delete process.env.PIXEL_AGENTS_DATA_DIR;
+      other.stop();
+    }
   });
 
   it('reuses only when the allowed hosts match (order and case aside)', async () => {

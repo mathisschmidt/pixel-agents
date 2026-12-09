@@ -47,6 +47,7 @@ import { MonitorModal } from './monitor/MonitorModal.js';
 import { MusicPlayer } from './music/MusicPlayer.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
+import { areaAt } from './office/editor/editorActions.js';
 import { EditorState } from './office/editor/editorState.js';
 import { EditorToolbar } from './office/editor/EditorToolbar.js';
 import { OfficeState } from './office/engine/officeState.js';
@@ -59,7 +60,8 @@ import { EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
 import { isBrowserRuntime, isE2E } from './runtime.js';
 import { SkillsModal } from './skills/SkillsModal.js';
 import { openSkillsPanel } from './skills/skillStore.js';
-import { TaskBoardModal } from './taskBoard/TaskBoardModal.js';
+import { TaskBoardModal, type TaskBoardRoom } from './taskBoard/TaskBoardModal.js';
+import { onPromptSubmitted } from './terminal/promptSubmit.js';
 import { installTestHooks } from './testHooks.js';
 import { transport } from './transport/index.js';
 import { UsageBars } from './usage/UsageBars.js';
@@ -163,9 +165,16 @@ function App() {
   // The task board and the monitor, opened by pressing their furniture in the office.
   const [isTaskBoardOpen, setIsTaskBoardOpen] = useState(false);
   const [isMonitorOpen, setIsMonitorOpen] = useState(false);
-  const openPanel = useCallback((panel: FurniturePanel) => {
-    if (panel === 'taskBoard') setIsTaskBoardOpen(true);
-    else if (panel === 'monitor') setIsMonitorOpen(true);
+  // The room of the task board pressed (a board in a room is that room's), null: everyone's.
+  const [taskBoardRoom, setTaskBoardRoom] = useState<TaskBoardRoom | null>(null);
+  const openPanel = useCallback((panel: FurniturePanel, tile: { col: number; row: number }) => {
+    if (panel === 'taskBoard') {
+      // A board on a wall hangs over the room below it.
+      const layout = getOfficeState().getLayout();
+      const room = areaAt(layout, tile.col, tile.row) ?? areaAt(layout, tile.col, tile.row + 1);
+      setTaskBoardRoom(room ? { name: room.label, role: room.role } : null);
+      setIsTaskBoardOpen(true);
+    } else if (panel === 'monitor') setIsMonitorOpen(true);
     else openSkillsPanel();
   }, []);
   const openCharacters = useCallback(() => {
@@ -221,6 +230,16 @@ function App() {
     launchAgent: launchIntoDirectory,
     wakeAgent: wakeFromPhone,
   });
+
+  // The agent whose terminal is open waits for the user, the camera on it; a prompt sent to
+  // one sends its character running to its desk.
+  const attendedAgentId = (isMobile ? mobileShell.view === 'terminal' : terminalDrawer.isOpen)
+    ? terminalDrawer.shownAgentId
+    : null;
+  useEffect(() => {
+    getOfficeState().setAttendedAgent(attendedAgentId);
+  }, [attendedAgentId]);
+  useEffect(() => onPromptSubmitted((id) => getOfficeState().rushToSeat(id)), []);
 
   // A launched or resumed agent comes in focused: once its terminal opens (the
   // pane and the active card already switch to it), select its character so
@@ -676,6 +695,7 @@ function App() {
                   onRemoveArea={editor.handleRemoveArea}
                   onRenameArea={editor.handleRenameArea}
                   onAreaColorChange={editor.handleAreaColorChange}
+                  onAreaRoleChange={editor.handleAreaRoleChange}
                   onAreaMappingChange={handleAreaMappingChange}
                 />
               );
@@ -1004,6 +1024,7 @@ function App() {
 
       <TaskBoardModal
         isOpen={isTaskBoardOpen}
+        room={taskBoardRoom}
         onClose={() => setIsTaskBoardOpen(false)}
         readOnly={officeReadOnly}
         canLaunchWriter={terminalAvailable && !officeReadOnly}

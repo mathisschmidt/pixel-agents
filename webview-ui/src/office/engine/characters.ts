@@ -2,6 +2,8 @@ import {
   DEFAULT_MAX_CONTEXT_TOKENS,
   HELPER_FOLLOW_RADIUS_TILES,
   HELPER_STAND_UP_DELAY_SEC,
+  RUN_FRAME_SPEEDUP,
+  RUN_SPEED_MULTIPLIER,
   SEAT_REST_MAX_SEC,
   SEAT_REST_MIN_SEC,
   TYPE_FRAME_DURATION_SEC,
@@ -94,6 +96,10 @@ export function createCharacter(
   };
 }
 
+/** Heading for its seat: working, asleep, or just sent a prompt. */
+const seeksSeat = (ch: Character): boolean =>
+  ch.isActive || ch.asleep === true || (ch.rushTimer ?? 0) > 0;
+
 export function updateCharacter(
   ch: Character,
   dt: number,
@@ -103,6 +109,7 @@ export function updateCharacter(
   blockedTiles: Set<string>,
 ): void {
   ch.frameTimer += dt;
+  if (ch.rushTimer) ch.rushTimer = Math.max(0, ch.rushTimer - dt);
 
   switch (ch.state) {
     case CharacterState.TYPE: {
@@ -110,8 +117,8 @@ export function updateCharacter(
         ch.frameTimer -= TYPE_FRAME_DURATION_SEC;
         ch.frame = (ch.frame + 1) % 2;
       }
-      // Asleep: it dozes where it sits.
-      if (ch.asleep) break;
+      // Asleep: it dozes where it sits. Sent a prompt: it works. Its terminal open: it waits.
+      if (ch.asleep || (ch.rushTimer ?? 0) > 0 || ch.attended) break;
       // If no longer active, stand up and start wandering (after seatTimer expires)
       if (!ch.isActive) {
         if (ch.seatTimer > 0) {
@@ -133,8 +140,8 @@ export function updateCharacter(
       // No idle animation — static pose
       ch.frame = 0;
       if (ch.seatTimer < 0) ch.seatTimer = 0; // clear turn-end sentinel
-      // If became active (or fell asleep), pathfind to seat
-      if (ch.isActive || ch.asleep) {
+      // If became active (or fell asleep, or was sent a prompt), pathfind to seat
+      if (seeksSeat(ch)) {
         if (!ch.seatId) {
           // Asleep with no seat: it dozes where it stands.
           if (ch.asleep) break;
@@ -168,6 +175,11 @@ export function updateCharacter(
             ch.frameTimer = 0;
           }
         }
+        break;
+      }
+      // Its terminal open: it stays, facing the user, waiting for what comes.
+      if (ch.attended) {
+        ch.dir = Direction.DOWN;
         break;
       }
       // Countdown wander timer
@@ -220,11 +232,14 @@ export function updateCharacter(
     }
 
     case CharacterState.WALK: {
-      // Walk animation
-      if (ch.frameTimer >= WALK_FRAME_DURATION_SEC) {
-        ch.frameTimer -= WALK_FRAME_DURATION_SEC;
+      // Walk animation (quicker legs when running)
+      const frameSec = WALK_FRAME_DURATION_SEC / (ch.running ? RUN_FRAME_SPEEDUP : 1);
+      if (ch.frameTimer >= frameSec) {
+        ch.frameTimer -= frameSec;
         ch.frame = (ch.frame + 1) % 4;
       }
+      // Its terminal opened while it wandered: it stops at the next tile.
+      if (ch.attended && !seeksSeat(ch) && ch.path.length > 1) ch.path = ch.path.slice(0, 1);
 
       if (ch.path.length === 0) {
         // Path complete — snap to tile center and transition
@@ -232,7 +247,8 @@ export function updateCharacter(
         ch.x = center.x;
         ch.y = center.y;
 
-        if (ch.isActive || ch.asleep) {
+        ch.running = false;
+        if (seeksSeat(ch)) {
           if (!ch.seatId) {
             // No seat — type in place (asleep: doze in place)
             ch.state = ch.asleep ? CharacterState.IDLE : CharacterState.TYPE;
@@ -279,8 +295,8 @@ export function updateCharacter(
 
       stepAlongPath(ch, dt);
 
-      // If became active (or fell asleep) while wandering, repath to seat
-      if ((ch.isActive || ch.asleep) && ch.seatId) {
+      // If became active (or fell asleep, or was sent a prompt) while wandering, repath to seat
+      if (seeksSeat(ch) && ch.seatId) {
         const seat = seats.get(ch.seatId);
         if (seat) {
           const lastStep = ch.path[ch.path.length - 1];
@@ -310,7 +326,8 @@ function stepAlongPath(ch: Character, dt: number): void {
   const nextTile = ch.path[0];
   ch.dir = directionBetween(ch.tileCol, ch.tileRow, nextTile.col, nextTile.row);
 
-  ch.moveProgress += (WALK_SPEED_PX_PER_SEC / TILE_SIZE) * dt;
+  const speed = WALK_SPEED_PX_PER_SEC * (ch.running ? RUN_SPEED_MULTIPLIER : 1);
+  ch.moveProgress += (speed / TILE_SIZE) * dt;
 
   const fromCenter = tileCenter(ch.tileCol, ch.tileRow);
   const toCenter = tileCenter(nextTile.col, nextTile.row);
@@ -431,7 +448,10 @@ export function getCharacterSprite(ch: Character, sprites: CharacterSprites): Sp
     case CharacterState.TYPE:
       // Resting in its chair (a turn over, or back from wandering). Helpers have no
       // chair: they stand once idle, and keep typing through the gaps between tools.
-      if (!ch.isActive && !ch.isSubagent) return sprites.seated[ch.dir];
+      // Resting in its chair: seated. Just sent a prompt: already at it.
+      if (!ch.isActive && !ch.isSubagent && !((ch.rushTimer ?? 0) > 0)) {
+        return sprites.seated[ch.dir];
+      }
       if (isReadingTool(ch.currentTool)) {
         return sprites.reading[ch.dir][ch.frame % 2];
       }

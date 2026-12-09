@@ -14,6 +14,7 @@ import {
 import { readClipboardText } from '../terminal/clipboard.js';
 import { attachClipboardInput } from '../terminal/clipboardInput.js';
 import { terminalLinkProvider } from '../terminal/linkProvider.js';
+import { noteTerminalInput } from '../terminal/promptSubmit.js';
 import type { TerminalConnectionStatus } from '../terminal/terminalClient.js';
 import { TerminalConnection } from '../terminal/terminalClient.js';
 import { isTypingInTerminal } from '../terminal/terminalDom.js';
@@ -122,13 +123,19 @@ export function TerminalPane({
     });
     void connection.connect();
 
-    term.onData((data) => connection.write(data));
+    term.onData((data) => {
+      connection.write(data);
+      noteTerminalInput(agentId, data);
+    });
     // Keyboard copy (verbatim; Alt+C = copy as text) and paste, OSC 52 writes.
     const detachClipboard = attachClipboardInput(term, {
       isActive: () => isActiveRef.current,
     });
     registerInputRef.current?.(agentId, {
-      send: (data) => connection.write(data),
+      send: (data) => {
+        connection.write(data);
+        noteTerminalInput(agentId, data);
+      },
       cols: () => term.cols,
     });
 

@@ -31,6 +31,7 @@ import {
   rotateFurniture,
   toggleFurnitureState,
   updateAreaColor,
+  updateAreaRole,
   wallStrokeAdds,
   wallStrokeTile,
 } from '../office/editor/editorActions.js';
@@ -96,6 +97,7 @@ interface EditorActions extends Omit<FurnitureColorActions, 'pickColorAt'> {
   handleRemoveArea: (label: string) => void;
   handleRenameArea: (oldLabel: string, newLabel: string) => void;
   handleAreaColorChange: (label: string, color: string) => void;
+  handleAreaRoleChange: (label: string, role: string) => void;
 }
 
 /** Default integer zoom (device pixels per sprite pixel) for a fresh session.
@@ -330,6 +332,15 @@ export function useEditorActions(
       }
     },
     [getOfficeState, editorState, applyEdit],
+  );
+
+  const handleAreaRoleChange = useCallback(
+    (label: string, role: string) => {
+      const layout = getOfficeState().getLayout();
+      const next = updateAreaRole(layout, label, role);
+      if (next !== layout) applyEdit(next);
+    },
+    [getOfficeState, applyEdit],
   );
 
   const handleAreaColorChange = useCallback(
@@ -793,5 +804,6 @@ export function useEditorActions(
     handleRemoveArea,
     handleRenameArea,
     handleAreaColorChange,
+    handleAreaRoleChange,
   };
 }

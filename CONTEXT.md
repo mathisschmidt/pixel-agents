@@ -123,6 +123,10 @@ _Avoid_: template, preset, recurring task (nothing repeats on its own)
 Instructions an agent follows for a kind of work (how to deploy a project, how to run its tests), with a description saying when to use them: an Agent Skill as Claude Code reads it. Skills live in the skill library; a character has some, and every agent wearing it gets them when it starts or wakes.
 _Avoid_: prompt, macro, tool
 
+**Data folder**:
+Where Pixel Agents keeps what it remembers (layout, cast, task board, skills, settings, saved agents): `~/.pixel-agents`, or the folder given with `--data-dir` / `PIXEL_AGENTS_DATA_DIR`. Two data folders are two separate offices. The machine's hook scripts and the server registry stay in `~/.pixel-agents` whatever it is.
+_Avoid_: profile, workspace, home (the folder it defaults to under)
+
 **Skill library**:
 Every skill on the host, one folder each (`~/.pixel-agents/skills/<id>/SKILL.md`), shared by every office and opened from a bookshelf or a character's card.
 _Avoid_: skill database, skill store
@@ -244,7 +248,7 @@ A blocking tile that visually connects to adjacent walls.
 A decorative layer painted over floor tiles.
 
 **Area**:
-A named region of tiles. Areas exist so directories can be mapped to them.
+A named region of tiles: a room. Areas exist so directories can be mapped to them, and so a room can have a role: the role of the agents working there, which a task board standing in the room puts its tasks up for (that board is the room's board, and shows that role's tasks).
 _Avoid_: zone, region
 
 **Area mapping**:

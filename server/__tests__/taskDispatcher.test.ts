@@ -202,6 +202,20 @@ describe('TaskDispatcher', () => {
     expect(delivered.map((d) => d.id)).toEqual([1]);
   });
 
+  it('a task left doing by an agent that fell asleep with the server goes back to it', async () => {
+    const { store, woken, add } = setup({ 1: 'reviewer' });
+    agent(store, 1);
+    store.get(1)!.asleep = true;
+    const task = add('Review', 'reviewer');
+    changeTasks(
+      () => {},
+      (tasks) => tasks.map((t) => (t.id === task.id ? { ...t, state: 'doing', agentId: 1 } : t)),
+    );
+    await vi.advanceTimersByTimeAsync(BOOT + 1);
+    expect(woken.map((w) => w.id)).toEqual([1]);
+    expect(stateOf(task.id)).toMatchObject({ state: 'doing', agentId: 1 });
+  });
+
   it('pastes a task so a newline never submits it early', () => {
     expect(pastedText('a\nb')).toBe('\x1b[200~a\nb\x1b[201~');
     expect(pastedText('x\x1b[201~y')).toBe('\x1b[200~x[201~y\x1b[201~');

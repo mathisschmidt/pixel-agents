@@ -10,7 +10,6 @@
  */
 
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 
 import type { CharacterProfile, Skill, SkillsLoaded } from '../../../core/src/messages.js';
@@ -27,18 +26,18 @@ import {
 import { getCharacterProfiles } from '../characterProfilesStore.js';
 import {
   CHARACTER_SKILLS_FILE_NAME,
-  PIXEL_AGENTS_DIR,
   SKILL_BUNDLE_PLUGIN_NAME,
   SKILL_BUNDLES_DIR_NAME,
   SKILLS_DIR_NAME,
 } from '../constants.js';
+import { dataDir } from '../dataDir.js';
 import { writeJsonAtomic } from '../jsonFileWatcher.js';
 
 type Broadcast = (message: Record<string, unknown>) => void;
 
 const SKILL_FILE = 'SKILL.md';
 
-const home = () => path.join(os.homedir(), PIXEL_AGENTS_DIR);
+const home = () => dataDir();
 export const skillsDir = () => path.join(home(), SKILLS_DIR_NAME);
 const assignmentsFile = () => path.join(home(), CHARACTER_SKILLS_FILE_NAME);
 
