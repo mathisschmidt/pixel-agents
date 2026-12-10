@@ -14,8 +14,12 @@ branch that builds one removes it from here.
   - Existing offices: a character listed by one Directory is attached to it; one listed by
     several becomes global, and a warning says which characters were made global, to be
     attached again.
-  - Still open: a launch in a Directory whose own characters are all at work takes a global
-    one, or another copy of one of its own (in other clothes, as today)?
+  - One character, one session: a character runs at most one agent at a time, never a second
+    copy in other clothes. A task goes only to a free character of its role (present and not
+    working, or asleep); when none is free, nothing is launched and the task waits. Needing
+    more hands is the user's call: create a character, or duplicate one, for that project.
+    (The + launch follows the same rule: with every character of a project at work, it says
+    so and offers to duplicate one, instead of dressing a copy.)
   - The task board: a role only one Directory's characters have launches its agents in that
     Directory (today the first Directory listing the character, else the server's own).
 - **Several roles per character.** A character can have more than one role; it takes the tasks
