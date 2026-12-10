@@ -893,8 +893,38 @@ export const FURNITURE_PANELS: Readonly<Record<string, FurniturePanel>> = {
   // The skill library is the office's books.
   BOOKSHELF: 'skills',
   DOUBLE_BOOKSHELF: 'skills',
+  // One MCP server each: its light says how the server it shows is doing.
+  MCP_SERVER: 'mcp',
 };
-export type FurniturePanel = 'taskBoard' | 'monitor' | 'skills';
+export type FurniturePanel = 'taskBoard' | 'monitor' | 'skills' | 'mcp';
+
+// ── MCP servers ─────────────────────────────────────────────
+/** The furniture that shows one MCP server. */
+export const MCP_SERVER_FURNITURE = 'MCP_SERVER';
+/** Its status light, in sprite pixels (the window of its front panel), and the glow around it. */
+export const MCP_LIGHT_RECT = { x: 5, y: 15, w: 2, h: 1 } as const;
+export const MCP_LIGHT_GLOW_RECTS = [
+  { x: 4, y: 15, w: 1, h: 1 },
+  { x: 7, y: 15, w: 1, h: 1 },
+  { x: 5, y: 14, w: 2, h: 1 },
+  { x: 5, y: 16, w: 2, h: 1 },
+] as const;
+/** The light's colour by how the server answered (its glow, a see-through of it). */
+export const MCP_LIGHT_COLORS = {
+  ok: { light: '#60c677', glow: 'rgba(96, 198, 119, 0.45)' },
+  error: { light: '#e0505a', glow: 'rgba(224, 80, 90, 0.45)' },
+  auth: { light: '#f2d16b', glow: 'rgba(242, 209, 107, 0.4)' },
+  checking: { light: '#f2d16b', glow: 'rgba(242, 209, 107, 0.4)' },
+  unknown: { light: '#6b7078', glow: null },
+} as const;
+/** Blinks, in furniture animation frames (FURNITURE_ANIM_INTERVAL_SEC): lit for `on` of every
+ *  `of` frames. A check blinks fast, a server that doesn't answer slowly. */
+export const MCP_LIGHT_BLINK = {
+  checking: { on: 1, of: 2 },
+  error: { on: 3, of: 5 },
+} as const;
+/** The panel's light, drawn in the list (CSS pixels per sprite pixel). */
+export const MCP_PANEL_LIGHT_PX = 8;
 
 // ── Task board ──────────────────────────────────────────────
 /** The board's columns, in order, and what each is called. */

@@ -97,6 +97,22 @@ export interface ReportedContext {
  * limits). The script POSTs to `/api/usage/:providerId`; the provider turns
  * the body into a ReportedUsage. Install is always an explicit user choice.
  */
+/**
+ * The CLI's own user-scope MCP servers: every session of the CLI has them, in the office or
+ * outside it (Claude Code: `claude mcp add --scope user`, kept in ~/.claude.json). The office
+ * lists them as its global servers and writes them only through the CLI's own commands.
+ */
+export interface UserMcpRegistry {
+  /** What the office calls the place they live ("Claude Code"). */
+  readonly label: string;
+  /** The user-scope servers, by name, in the CLI's shape (unvalidated). */
+  list(): Record<string, unknown>;
+  /** Add one (or replace one of the same name). Rejects with a message the office shows. */
+  add(name: string, config: Record<string, unknown>): Promise<void>;
+  /** Remove one. Rejects with a message the office shows. */
+  remove(name: string): Promise<void>;
+}
+
 export interface UsageBridge {
   /** What installing writes, what data moves, how to undo it — shown before
    *  the user confirms (paragraphs split on blank lines). */
@@ -215,6 +231,9 @@ export interface HookProvider {
        *  (Agent Skills), gathered from the skill library for the character the agent wears.
        *  The folder's name names the bundle (Claude Code loads it as a plugin). */
       skillsDir?: string;
+      /** A config file of MCP servers for this session, on top of the CLI's own (the
+       *  office's servers for the character the agent wears and its roles). */
+      mcpConfig?: string;
     },
   ): {
     command: string;
@@ -238,6 +257,9 @@ export interface HookProvider {
 
   /** Optional account-usage reporting (the office's usage bars). */
   readonly usageBridge?: UsageBridge;
+
+  /** Optional: the CLI's own user-scope MCP servers (the office's global ones). */
+  readonly userMcps?: UserMcpRegistry;
 
   // ── Optional team/subagent extension (Agent Teams on Claude; empty for single-agent CLIs) ──
 

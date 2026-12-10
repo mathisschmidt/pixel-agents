@@ -40,6 +40,7 @@ import {
 import { dataDir, resolveDataDir } from './dataDir.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { hostDirectory } from './hostDirectory.js';
+import { McpLibrary } from './mcp/mcpLibrary.js';
 import { AgentMonitor } from './monitor/monitor.js';
 import {
   claudeProvider,
@@ -400,6 +401,13 @@ async function main(): Promise<void> {
     }
     // The monitor: every agent's process and tokens, every project's tokens.
     const monitor = new AgentMonitor(store, claudeProvider, () => ptyManager);
+    // The MCP servers: Claude Code's global ones and the office's, each checked on demand,
+    // and the ones the office's MCP_SERVER furniture show now and then.
+    const mcp = new McpLibrary({
+      registry: claudeProvider.userMcps,
+      broadcast: (message) => store.broadcast({ ...message }),
+    });
+    mcp.start();
     // Idle agents fall asleep: their process ends, their session stays.
     const sleepScheduler = new AgentSleepScheduler(
       store,
@@ -514,6 +522,7 @@ async function main(): Promise<void> {
       onReloadAssets,
       ptyManager,
       monitor,
+      mcp,
       packageRoot,
       allowedHosts: args.allowedHosts,
       rotateToken: args.rotateToken,
@@ -619,6 +628,7 @@ async function main(): Promise<void> {
       tasksWatcher.dispose();
       sleepScheduler.dispose();
       monitor.dispose();
+      mcp.dispose();
       // In process, every agent falls asleep with its terminal: the saved list keeps them,
       // and the next server brings them back asleep, ready to wake. With the PTY host they
       // keep running, for the next server to reattach.

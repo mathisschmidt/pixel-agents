@@ -780,6 +780,22 @@
   gap: 8px;
   cursor: pointer;
 }
+.chv-mcp-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chv-mcp-line .chv-hint {
+  margin-left: auto;
+}
 .chv-traits .chv-btn {
   justify-self: start;
 }

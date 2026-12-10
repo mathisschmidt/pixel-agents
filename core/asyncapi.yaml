@@ -138,6 +138,9 @@ components:
         # Skills, quick tasks, the server stopping
         - $ref: '#/components/schemas/SkillsLoaded'
         - $ref: '#/components/schemas/QuickTasksLoaded'
+        # MCP servers
+        - $ref: '#/components/schemas/McpServersLoaded'
+        - $ref: '#/components/schemas/McpServerRejected'
         - $ref: '#/components/schemas/ServerStopping'
         # Characters and their Directories
         - $ref: '#/components/schemas/CharactersMadeGlobal'
@@ -198,6 +201,10 @@ components:
         - $ref: '#/components/schemas/SetCharacterSkills'
         - $ref: '#/components/schemas/SaveQuickTask'
         - $ref: '#/components/schemas/RemoveQuickTask'
+        - $ref: '#/components/schemas/SaveMcpServer'
+        - $ref: '#/components/schemas/RemoveMcpServer'
+        - $ref: '#/components/schemas/CheckMcpServer'
+        - $ref: '#/components/schemas/PlaceMcpServer'
         - $ref: '#/components/schemas/DismissCharactersMadeGlobal'
         - $ref: '#/components/schemas/RequestDiagnostics'
       discriminator: type
@@ -1022,6 +1029,50 @@ components:
             type: array
             items:
               type: string
+
+    McpServersLoaded:
+      description: |
+        Every MCP server the agents can use (standalone, privileged offices only: a server's
+        command, environment and headers may hold secrets). The global ones are the CLI's
+        own user-scope servers (Claude Code: `claude mcp add --scope user`), so every
+        session of it has them, inside the office or not; the others are the office's,
+        given to roles or characters and passed at launch. With each, how it answered its
+        last check. `placed` links the MCP_SERVER furniture to the server it shows. Sent on
+        `webviewReady`, broadcast after every change and every check.
+      type: object
+      additionalProperties: false
+      required: [type, servers, placed, canEditGlobal]
+      properties:
+        type:
+          const: mcpServersLoaded
+        servers:
+          type: array
+          items:
+            $ref: '#/components/schemas/McpServer'
+        placed:
+          type: object
+          description: A placed MCP_SERVER furniture's uid → the name of the server it shows.
+          additionalProperties:
+            type: string
+        canEditGlobal:
+          type: boolean
+          description: Whether this host can write the CLI's user-scope servers.
+        globalLabel:
+          type: string
+          description: What the global servers belong to, as the office names it ("Claude Code").
+
+    McpServerRejected:
+      description: A save, removal or check the office asked for did not happen, and why (to the asker).
+      type: object
+      additionalProperties: false
+      required: [type, name, reason]
+      properties:
+        type:
+          const: mcpServerRejected
+        name:
+          type: string
+        reason:
+          type: string
 
     QuickTasksLoaded:
       description: |
@@ -2067,6 +2118,72 @@ components:
           items:
             type: string
 
+    SaveMcpServer:
+      description: |
+        Create an MCP server or change one (`previousName` names it before a rename). Global:
+        written to the CLI's own user scope; otherwise kept by the office and given to
+        `roles` and `characters` (permanent ids). A server moves between the two by being
+        saved with the other scope. Answered with `mcpServersLoaded`, or `mcpServerRejected`.
+      type: object
+      additionalProperties: false
+      required: [type, name, config, scope]
+      properties:
+        type:
+          const: saveMcpServer
+        name:
+          type: string
+        previousName:
+          type: string
+        config:
+          $ref: '#/components/schemas/McpServerConfig'
+        scope:
+          $ref: '#/components/schemas/McpScope'
+        roles:
+          type: array
+          items:
+            type: string
+        characters:
+          type: array
+          items:
+            type: string
+
+    RemoveMcpServer:
+      description: Delete an MCP server (a global one leaves the CLI's user scope).
+      type: object
+      additionalProperties: false
+      required: [type, name]
+      properties:
+        type:
+          const: removeMcpServer
+        name:
+          type: string
+
+    CheckMcpServer:
+      description: Check that an MCP server answers (it starts, or is reached, and lists its tools).
+      type: object
+      additionalProperties: false
+      required: [type, name]
+      properties:
+        type:
+          const: checkMcpServer
+        name:
+          type: string
+
+    PlaceMcpServer:
+      description: |
+        Link a placed MCP_SERVER furniture to the server it shows (its light), or unlink it
+        (no `name`). The link is checked at once.
+      type: object
+      additionalProperties: false
+      required: [type, furnitureUid]
+      properties:
+        type:
+          const: placeMcpServer
+        furnitureUid:
+          type: string
+        name:
+          type: string
+
     SaveQuickTask:
       description: >-
         Add a quick task, or edit one (same id).
@@ -2415,6 +2532,90 @@ components:
         png:
           type: string
           description: The 128x96 sheet (older items 112x96) as a base64 PNG.
+
+    McpScope:
+      description: |
+        Who gets an MCP server. `global`: the CLI's own user scope, every session of it.
+        `office`: the office passes it at launch to the agents whose character is listed, or
+        has one of the listed roles.
+      type: string
+      enum: [global, office]
+
+    McpServerConfig:
+      description: |
+        How to reach an MCP server, in the CLI's own shape (Claude Code's `mcpServers`
+        entries): a local one is a `command` with `args` and `env`; a remote one a `url`
+        with `headers`. Open, so a field this contract doesn't name passes through.
+      type: object
+      additionalProperties: true
+      properties:
+        type:
+          type: string
+          description: stdio (a local command), http, sse or ws. Absent = stdio.
+        command:
+          type: string
+        args:
+          type: array
+          items:
+            type: string
+        env:
+          type: object
+          additionalProperties:
+            type: string
+        url:
+          type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+
+    McpHealth:
+      description: How an MCP server answered its last check.
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          $ref: '#/components/schemas/McpHealthState'
+        tools:
+          type: integer
+          description: How many tools it lists (ok).
+        message:
+          type: string
+        checkedAt:
+          type: number
+
+    McpHealthState:
+      description: |
+        unknown: never checked (or a kind the office can't check); checking: under way; ok:
+        it answered and listed its tools; auth: it wants a sign-in (the CLI does it, `/mcp`);
+        error: it did not answer (see `message`).
+      type: string
+      enum: [unknown, checking, ok, auth, error]
+
+    McpServer:
+      description: One MCP server, as the office lists it.
+      type: object
+      additionalProperties: false
+      required: [name, scope, config, roles, characters, health]
+      properties:
+        name:
+          type: string
+        scope:
+          $ref: '#/components/schemas/McpScope'
+        config:
+          $ref: '#/components/schemas/McpServerConfig'
+        roles:
+          type: array
+          items:
+            type: string
+        characters:
+          type: array
+          description: Characters' permanent ids.
+          items:
+            type: string
+        health:
+          $ref: '#/components/schemas/McpHealth'
 
     CharacterProfile:
       description: |

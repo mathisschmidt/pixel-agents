@@ -1,3 +1,4 @@
+import type { McpHealthState } from '../../../../core/src/messages.js';
 import { chooseLook } from '../../../../core/src/paletteUtils.js';
 import {
   ASLEEP_EYES_SHUT_SEC,
@@ -11,6 +12,10 @@ import {
   INACTIVE_SEAT_TIMER_MIN_SEC,
   INACTIVE_SEAT_TIMER_RANGE_SEC,
   MAX_PET_ID_LENGTH,
+  MCP_LIGHT_BLINK,
+  MCP_LIGHT_COLORS,
+  MCP_LIGHT_GLOW_RECTS,
+  MCP_LIGHT_RECT,
   PET_HIT_HALF_WIDTH,
   PET_HIT_HEIGHT,
   RUSH_HOLD_SEC,
@@ -32,6 +37,7 @@ import { getLoadedCharacterCount } from '../sprites/spriteData.js';
 import type {
   Character,
   FurnitureInstance,
+  FurnitureLight,
   OfficeLayout,
   Pet,
   PlacedFurniture,
@@ -1030,16 +1036,43 @@ export class OfficeState {
     return lit;
   }
 
-  /** Rebuild furniture instances with auto-state applied (a working agent's PC turns ON) */
+  /** How the MCP server each MCP_SERVER furniture shows is doing (by furniture uid; an
+   *  unlinked one has no light). */
+  private mcpLights = new Map<string, McpHealthState>();
+
+  /** The MCP servers' lights changed (from the MCP store). */
+  setMcpLights(lights: ReadonlyMap<string, McpHealthState>): void {
+    this.mcpLights = new Map(lights);
+    this.rebuildFurnitureInstances();
+  }
+
+  /** The lit pixels of an MCP server whose server is in `state`, at animation `frame`. */
+  private mcpLight(state: McpHealthState, frame: number): FurnitureLight[] | undefined {
+    const blink = (MCP_LIGHT_BLINK as Partial<Record<McpHealthState, { on: number; of: number }>>)[
+      state
+    ];
+    if (blink && frame % blink.of >= blink.on) return undefined;
+    const { light, glow } = MCP_LIGHT_COLORS[state];
+    return [
+      ...(glow ? MCP_LIGHT_GLOW_RECTS.map((r) => ({ ...r, color: glow })) : []),
+      { ...MCP_LIGHT_RECT, color: light },
+    ];
+  }
+
+  /** Rebuild furniture instances with auto-state applied (a working agent's PC turns ON, an
+   *  MCP server's light shows how its server is doing). */
   private rebuildFurnitureInstances(lit = this.litWorkstations()): void {
     this.litPcs = lit;
+    const animFrame = Math.floor(this.furnitureAnimTimer / FURNITURE_ANIM_INTERVAL_SEC);
     if (lit.size === 0) {
-      this.furniture = layoutToFurnitureInstances(this.layout.furniture);
+      this.furniture = this.withMcpLights(
+        layoutToFurnitureInstances(this.layout.furniture),
+        animFrame,
+      );
       return;
     }
 
     // Build modified furniture list with auto-state and animation applied
-    const animFrame = Math.floor(this.furnitureAnimTimer / FURNITURE_ANIM_INTERVAL_SEC);
     const modifiedFurniture: PlacedFurniture[] = this.layout.furniture.map((item) => {
       if (!lit.has(item.uid)) return item;
       let onType = getOnStateType(item.type);
@@ -1050,7 +1083,17 @@ export class OfficeState {
       return { ...item, type: onType };
     });
 
-    this.furniture = layoutToFurnitureInstances(modifiedFurniture);
+    this.furniture = this.withMcpLights(layoutToFurnitureInstances(modifiedFurniture), animFrame);
+  }
+
+  /** `instances` with the MCP servers' lights on. */
+  private withMcpLights(instances: FurnitureInstance[], frame: number): FurnitureInstance[] {
+    if (this.mcpLights.size === 0) return instances;
+    return instances.map((f) => {
+      const state = f.uid === undefined ? undefined : this.mcpLights.get(f.uid);
+      const lights = state && this.mcpLight(state, frame);
+      return lights ? { ...f, lights } : f;
+    });
   }
 
   setAgentTool(id: number, tool: string | null): void {

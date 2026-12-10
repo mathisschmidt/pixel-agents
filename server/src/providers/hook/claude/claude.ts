@@ -13,6 +13,7 @@ import {
   installHooks as installerInstallHooks,
   uninstallHooks as installerUninstallHooks,
 } from './claudeHookInstaller.js';
+import { claudeUserMcps } from './claudeMcp.js';
 import { claudeTeamProvider } from './claudeTeamProvider.js';
 import { claudeUsageBridge } from './claudeUsageBridge.js';
 import { CONSENT_DISCLOSURE, CONSENT_INSTALL_HEADLINE } from './consentCopy.js';
@@ -131,6 +132,7 @@ function buildLaunchCommand(
     brief?: LaunchBrief;
     prompt?: string;
     skillsDir?: string;
+    mcpConfig?: string;
   },
 ): { command: string; args: string[]; env?: Record<string, string> } {
   // A resumed session keeps its id and appends to its old transcript.
@@ -142,6 +144,10 @@ function buildLaunchCommand(
   // The first prompt is the one positional argument: before --allowedTools, whose list
   // would otherwise take it for one more tool.
   if (opts?.prompt) args.push(opts.prompt);
+  // The office's MCP servers for this character, on top of Claude Code's own (never
+  // --strict-mcp-config: the user-scope ones are the office's global servers). After the
+  // prompt: --mcp-config takes several values and would swallow it.
+  if (opts?.mcpConfig) args.push('--mcp-config', opts.mcpConfig);
   if (opts?.brief) {
     args.push('--append-system-prompt', opts.brief.instructions);
     const allowed = (opts.brief.allowedCommands ?? []).map((command) => `Bash(${command}:*)`);
@@ -367,4 +373,5 @@ export const claudeProvider: HookProvider = {
 
   team: claudeTeamProvider,
   usageBridge: claudeUsageBridge,
+  userMcps: claudeUserMcps,
 };

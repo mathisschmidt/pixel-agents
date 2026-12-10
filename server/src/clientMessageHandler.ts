@@ -41,6 +41,7 @@ import {
 import { collectDirectorySuggestions } from './directorySuggestions.js';
 import { hostDirectory } from './hostDirectory.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
+import { handleMcpClientMessage, type McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
 import { getPaletteCount } from './paletteAssigner.js';
 import type { ConsentEffects } from './providers/hook/consentExecutor.js';
@@ -112,6 +113,8 @@ export interface ClientMessageContext {
   ptyManager?: TerminalSessions;
   /** The monitor (standalone): snapshots of every agent and project. */
   monitor?: AgentMonitor;
+  /** The MCP servers (standalone): the CLI's global ones and the office's. */
+  mcp?: McpLibrary;
 }
 
 // ── Setting key constants (mirror adapters/vscode/constants.ts) ──
@@ -240,6 +243,13 @@ export function handleClientMessage(
     case 'saveQuickTask':
     case 'removeQuickTask':
       handleQuickTaskClientMessage(msg, (message) => store.broadcast(message));
+      break;
+
+    case 'saveMcpServer':
+    case 'removeMcpServer':
+    case 'checkMcpServer':
+    case 'placeMcpServer':
+      if (ctx.mcp) handleMcpClientMessage(msg, ctx.mcp, send);
       break;
 
     case 'dismissCharactersMadeGlobal':
@@ -721,6 +731,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   send({ ...tasksLoadedMessage() });
   send({ ...quickTasksLoadedMessage() });
   send({ ...skillsLoadedMessage() });
+  // The MCP servers (their configs may hold secrets: privileged offices only).
+  if (ctx.privileged === true && ctx.mcp) send({ ...ctx.mcp.message() });
   // Characters the move to one Directory per character made global: a warning to check them.
   if (ctx.privileged === true) {
     const madeGlobal = charactersMadeGlobalMessage();

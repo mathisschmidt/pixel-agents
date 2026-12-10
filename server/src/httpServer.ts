@@ -22,6 +22,7 @@ import {
   WS_CLOSE_UNAUTHORIZED,
 } from './constants.js';
 import { applyReportedContext } from './contextUsage.js';
+import type { McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
 import { hookProviderById } from './providers/index.js';
 import { addTask, getTasks } from './taskBoard/taskBoard.js';
@@ -71,6 +72,8 @@ export interface HttpServerOptions {
   ptyManager?: TerminalSessions;
   /** The monitor's snapshots (standalone). Absent = no monitor. */
   monitor?: AgentMonitor;
+  /** The MCP servers (standalone). Absent = no MCP panel. */
+  mcp?: McpLibrary;
   /** The package root holding dist/hooks/ (standalone), from which the Usage
    *  Bars toggle installs the status line bridge script. */
   packageRoot?: string;
@@ -326,6 +329,7 @@ function registerWebSocketRoute(
           privileged,
           ptyManager: options.ptyManager,
           monitor: options.monitor,
+          mcp: options.mcp,
         });
       } catch {
         // Malformed JSON, ignore

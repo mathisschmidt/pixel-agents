@@ -6,6 +6,7 @@ import { castStore } from '../characters/castStore.js';
 import { handleCharacterNoticeMessage } from '../characters/characterNotices.js';
 import { startOfficeSync } from '../characters/officeSprites.js';
 import { cardOrderOf } from '../components/cardBar.js';
+import { handleMcpMessage, mcpLights, subscribeMcp } from '../mcp/mcpStore.js';
 import { handleMonitorMessage } from '../monitor/monitorStore.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
 import { clearAgentContextUsed, setAgentContextUsed } from '../office/contextGauge.js';
@@ -273,6 +274,11 @@ export function useExtensionMessages(
 
   // the office wears the cast
   useEffect(() => startOfficeSync(castStore), []);
+  // The MCP servers' furniture lights follow the servers' health.
+  useEffect(
+    () => subscribeMcp((mcp) => getOfficeState().setMcpLights(mcpLights(mcp))),
+    [getOfficeState],
+  );
 
   useEffect(() => {
     // Buffer agents from existingAgents until layout is loaded
@@ -360,6 +366,8 @@ export function useExtensionMessages(
       if (handleTaskMessage(msg)) return;
       if (handleMonitorMessage(msg)) return;
       if (handleSkillMessage(msg)) return;
+      // MCP servers (mcp/mcpStore.ts): the list, the furniture links, refusals.
+      if (handleMcpMessage(msg)) return;
       if (handleCharacterNoticeMessage(msg)) return;
 
       if (msg.type === 'providerCapabilities') {

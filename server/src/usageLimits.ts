@@ -29,6 +29,8 @@ interface StoredUsage extends ReportedUsage {
 export const PRIVILEGED_BROADCAST_TYPES: ReadonlySet<string> = new Set([
   'usageLimits',
   'usageBridgeStatus',
+  // MCP server configs may hold secrets (env, headers)
+  'mcpServersLoaded',
 ]);
 
 let cache: Record<string, StoredUsage> | null = null;

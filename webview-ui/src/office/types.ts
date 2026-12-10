@@ -66,6 +66,19 @@ export interface FurnitureInstance {
   zY: number;
   /** Render-time horizontal flip flag (for mirrored side variants) */
   mirrored?: boolean;
+  /** The placed item it draws (absent for walls). */
+  uid?: string;
+  /** Lit pixels drawn over the sprite, in its own pixels (an MCP server's status light). */
+  lights?: FurnitureLight[];
+}
+
+/** A lit rectangle over a furniture sprite, in sprite pixels. */
+export interface FurnitureLight {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color: string;
 }
 
 export interface ToolActivity {

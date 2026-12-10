@@ -50,6 +50,8 @@ import { useLaunchActions } from './hooks/useLaunchActions.js';
 import { popClass, usePresence } from './hooks/usePresence.js';
 import { useTerminalDrawer } from './hooks/useTerminalDrawer.js';
 import { wakeIfAsleep } from './hooks/wakeAgent.js';
+import { McpModal } from './mcp/McpModal.js';
+import { openMcpPanel } from './mcp/mcpStore.js';
 import { MobileMenu, MobileMenuButton } from './mobile/MobileMenu.js';
 import { MobileShell } from './mobile/MobileShell.js';
 import { useMobileMenu } from './mobile/useMobileMenu.js';
@@ -58,7 +60,7 @@ import { MonitorModal } from './monitor/MonitorModal.js';
 import { MusicPlayer } from './music/MusicPlayer.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
-import { areaAt } from './office/editor/editorActions.js';
+import { areaAt, furnitureAt } from './office/editor/editorActions.js';
 import { EditorState } from './office/editor/editorState.js';
 import { EditorToolbar } from './office/editor/EditorToolbar.js';
 import { OfficeState } from './office/engine/officeState.js';
@@ -187,7 +189,11 @@ function App() {
       setTaskBoardRoom(room ? { name: room.label, role: room.role } : null);
       setIsTaskBoardOpen(true);
     } else if (panel === 'monitor') setIsMonitorOpen(true);
-    else openSkillsPanel();
+    else if (panel === 'mcp') {
+      // The pressed server: its light shows the server picked for it in the panel.
+      const item = furnitureAt(getOfficeState().getLayout(), tile.col, tile.row);
+      openMcpPanel(item ? { furnitureUid: item.uid } : {});
+    } else openSkillsPanel();
   }, []);
   // The tab the Characters view opens on (the Characteristics tab for a character to attach).
   const [charactersTab, setCharactersTab] = useState<StudioTab>('body');
@@ -1106,6 +1112,7 @@ function App() {
         <LaunchRefusedToast />
 
         <SkillsModal readOnly={officeReadOnly} />
+        <McpModal readOnly={officeReadOnly} />
 
         <MonitorModal
           isOpen={isMonitorOpen}

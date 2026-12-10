@@ -143,6 +143,14 @@ _Avoid_: profile, workspace, home (the folder it defaults to under)
 Every skill on the host, one folder each (`~/.pixel-agents/skills/<id>/SKILL.md`), shared by every office and opened from a bookshelf or a character's card.
 _Avoid_: skill database, skill store
 
+**MCP server**:
+A tool server agents reach through MCP: a command run on this machine (local) or a URL (remote). In the office one is drawn as a small server furniture whose light says whether it answers: green it does, red it doesn't, amber while checked or wanting a sign-in, grey never checked. One furniture shows one MCP server; pressing it opens the MCP panel.
+_Avoid_: MCP (fine in prose), connector, integration, plugin
+
+**Global MCP / Office MCP**:
+Who gets an MCP server. A global one is the CLI's own (Claude Code's user scope): every session has it, in the office or outside it, and Pixel Agents passes nothing. An office MCP is given to roles or characters and passed only to their agents when they start or wake, on top of the global ones. A new MCP server is global; narrowing it takes it out of the CLI's config, making it global again puts it back.
+_Avoid_: shared / private MCP, user MCP (the CLI's word for its scope), default MCP
+
 ## Interaction
 
 **Select**:

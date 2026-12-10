@@ -19,6 +19,7 @@ import {
 } from './constants.js';
 import { dataDir } from './dataDir.js';
 import { createHttpServer } from './httpServer.js';
+import type { McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
 import type { ServerConfig, StandaloneAccess } from './serverConfig.js';
 import { isServerConfig, isServerTarget, sameStandaloneAccess } from './serverConfig.js';
@@ -76,6 +77,8 @@ export class PixelAgentsServer {
     onReloadAssets?: ReloadAssetsSideEffect;
     ptyManager?: TerminalSessions;
     monitor?: AgentMonitor;
+    /** The MCP servers (standalone). */
+    mcp?: McpLibrary;
     /** Package root holding dist/hooks/ (standalone; see HttpServerOptions). */
     packageRoot?: string;
     /** Extra privileged Host names (standalone; see wsAuth.privilegedHostnames). */
@@ -150,6 +153,7 @@ export class PixelAgentsServer {
       onReloadAssets: options?.onReloadAssets,
       ptyManager: options?.ptyManager,
       monitor: options?.monitor,
+      mcp: options?.mcp,
       packageRoot: options?.packageRoot,
       allowedHosts: standalone?.allowedHosts,
     });

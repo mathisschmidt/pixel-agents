@@ -287,3 +287,20 @@ export const NEW_CONVERSATION_TITLE = 'New conversation';
 /** Most agent ids a saved card order keeps. The order is pruned to live agents
  *  on every save, so this only bounds a hand-edited or hostile payload. */
 export const MAX_CARD_ORDER_LENGTH = 1_000;
+
+// ── MCP servers ─────────────────────────────────────────────
+/** A `claude mcp add-json / remove` command's time limit. */
+export const CLAUDE_MCP_COMMAND_TIMEOUT_MS = 30_000;
+/** A check's time limit: the server must start (or be reached) and list its tools in it
+ *  (an `npx` server may download itself first). */
+export const MCP_PROBE_TIMEOUT_MS = 25_000;
+/** The servers shown by an MCP_SERVER furniture are checked again this often. */
+export const MCP_RECHECK_INTERVAL_MS = 10 * 60_000;
+/** The first check of the placed servers, this long after the server starts. */
+export const MCP_FIRST_CHECK_DELAY_MS = 5_000;
+/** The office's MCP servers (given to roles and characters) and the furniture links. */
+export const MCP_SERVERS_FILE_NAME = 'mcp-servers.json';
+/** Per character, the MCP config a launch passes (rebuilt at every launch and wake). */
+export const MCP_BUNDLES_DIR_NAME = 'mcp-bundles';
+/** The MCP protocol version a check speaks. */
+export const MCP_PROTOCOL_VERSION = '2025-06-18';

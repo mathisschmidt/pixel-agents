@@ -381,10 +381,17 @@ export function renderScene(
         },
       });
     } else {
+      const lights = f.lights;
       drawables.push({
         zY: f.zY,
         draw: (c) => {
           c.drawImage(cached, fx, fy);
+          // Lit pixels over it (an MCP server's light), whole sprite pixels like the rest.
+          if (!lights) return;
+          for (const l of lights) {
+            c.fillStyle = l.color;
+            c.fillRect(fx + l.x * zoom, fy + l.y * zoom, l.w * zoom, l.h * zoom);
+          }
         },
       });
     }

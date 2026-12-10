@@ -12,9 +12,12 @@ import { type FormEvent, useState } from 'react';
 
 import { directoryOf } from '../../../../core/src/characterDirectories.js';
 import type { CharacterProfile } from '../../../../core/src/characterProfiles.js';
+import { officeMcpsFor } from '../../../../core/src/mcp.js';
 import { MAX_SKILLS_PER_CHARACTER } from '../../../../core/src/skills.js';
 import { cleanRoles, MAX_ROLE_LENGTH, normalizeRole } from '../../../../core/src/tasks.js';
 import { PixelIcon } from '../../components/ui/PixelIcon.js';
+import { McpLight } from '../../mcp/McpModal.js';
+import { openMcpPanel, useMcp } from '../../mcp/mcpStore.js';
 import { openSkillsPanel, useSkillLibrary } from '../../skills/skillStore.js';
 import { transport } from '../../transport/index.js';
 import { castStore } from '../castStore.js';
@@ -128,6 +131,15 @@ export function CharacteristicsPanel() {
           needed.
         </p>
         <SkillTicks characterId={profile.id} />
+      </section>
+
+      <section className="chv-colors">
+        <h2>MCP servers</h2>
+        <p className="chv-hint">
+          The tools its agents reach: the global servers, and those given to it or to one of its
+          roles.
+        </p>
+        <McpLines character={profile} />
       </section>
 
       <section className="chv-colors">
@@ -251,6 +263,43 @@ function SkillTicks({ characterId }: { characterId: string | undefined }) {
         </ul>
       )}
       <ViewButton onClick={() => openSkillsPanel(characterId)}>Skill library…</ViewButton>
+    </>
+  );
+}
+
+/** The MCP servers its agents get, each with its light; pressing one opens it in the panel. */
+function McpLines({ character }: { character: CharacterProfile }) {
+  const mcp = useMcp();
+  if (!mcp.loaded) return null;
+  const office = new Set(
+    officeMcpsFor(
+      mcp.servers.filter((s) => s.scope === 'office'),
+      character,
+    ).map((s) => s.name),
+  );
+  const mine = mcp.servers.filter((s) => s.scope === 'global' || office.has(s.name));
+  return (
+    <>
+      {mine.length === 0 ? (
+        <p className="chv-hint">None yet.</p>
+      ) : (
+        <ul className="chv-skill-list">
+          {mine.map((s) => (
+            <li key={s.name}>
+              <button
+                type="button"
+                className="chv-mcp-line"
+                onClick={() => openMcpPanel({ name: s.name })}
+              >
+                <McpLight state={s.health.state} />
+                <span>{s.name}</span>
+                <span className="chv-hint">{s.scope === 'global' ? 'Global' : 'Given'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ViewButton onClick={() => openMcpPanel()}>MCP servers…</ViewButton>
     </>
   );
 }

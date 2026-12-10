@@ -26,6 +26,7 @@ import { clearContextUsage } from '../contextUsage.js';
 import { directoryAt } from '../directories.js';
 import { startFileWatching } from '../fileWatcher.js';
 import { directoryNameFor, hostDirectory } from '../hostDirectory.js';
+import { mcpBundleFor } from '../mcp/officeMcps.js';
 import { assignPaletteIfNeeded, chooseLaunchLook, wearCharacter } from '../paletteAssigner.js';
 import { skillBundleFor } from '../skills/skillLibrary.js';
 import { clearAgentActivity } from '../timerManager.js';
@@ -153,6 +154,7 @@ export function launchStandaloneAgent(
     brief: options.brief,
     prompt: options.prompt,
     skillsDir: skillBundleFor(agent.palette),
+    mcpConfig: mcpBundleFor(agent.palette),
   });
 
   let session;
@@ -399,6 +401,7 @@ export function wakeAgent(
     resume: true,
     prompt: options.prompt,
     skillsDir: skillBundleFor(agent.palette),
+    mcpConfig: mcpBundleFor(agent.palette),
   });
   if (!launch) return false;
   // What it did before it slept is history: read the transcript from its end.
@@ -458,6 +461,7 @@ export function resetAgentSession(
   const launch = provider.buildLaunchCommand(sessionId, cwd, {
     bypassPermissions: options.bypassPermissions,
     skillsDir: skillBundleFor(agent.palette),
+    mcpConfig: mcpBundleFor(agent.palette),
   });
   let session;
   try {

@@ -56,6 +56,8 @@ export type ServerMessage =
   | MonitorSnapshot
   | SkillsLoaded
   | QuickTasksLoaded
+  | McpServersLoaded
+  | McpServerRejected
   | ServerStopping
   | CharactersMadeGlobal
   | LaunchRefused
@@ -111,6 +113,10 @@ export type ClientMessage =
   | SetCharacterSkills
   | SaveQuickTask
   | RemoveQuickTask
+  | SaveMcpServer
+  | RemoveMcpServer
+  | CheckMcpServer
+  | PlaceMcpServer
   | DismissCharactersMadeGlobal
   | RequestDiagnostics;
 
@@ -641,6 +647,49 @@ export interface QuickTask {
   role?: string;
 }
 
+export interface McpServersLoaded {
+  type: 'mcpServersLoaded';
+  servers: McpServer[];
+  placed: Record<string, string>;
+  canEditGlobal: boolean;
+  globalLabel?: string;
+}
+
+export interface McpServer {
+  name: string;
+  scope: McpScope;
+  config: McpServerConfig;
+  roles: string[];
+  characters: string[];
+  health: McpHealth;
+}
+
+export type McpScope = 'global' | 'office';
+
+export interface McpServerConfig {
+  type?: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
+}
+
+export interface McpHealth {
+  state: McpHealthState;
+  tools?: number;
+  message?: string;
+  checkedAt?: number;
+}
+
+export type McpHealthState = 'unknown' | 'checking' | 'ok' | 'auth' | 'error';
+
+export interface McpServerRejected {
+  type: 'mcpServerRejected';
+  name: string;
+  reason: string;
+}
+
 export interface ServerStopping {
   type: 'serverStopping';
   sessions: number;
@@ -934,6 +983,32 @@ export interface SaveQuickTask {
 export interface RemoveQuickTask {
   type: 'removeQuickTask';
   id: string;
+}
+
+export interface SaveMcpServer {
+  type: 'saveMcpServer';
+  name: string;
+  previousName?: string;
+  config: McpServerConfig;
+  scope: McpScope;
+  roles?: string[];
+  characters?: string[];
+}
+
+export interface RemoveMcpServer {
+  type: 'removeMcpServer';
+  name: string;
+}
+
+export interface CheckMcpServer {
+  type: 'checkMcpServer';
+  name: string;
+}
+
+export interface PlaceMcpServer {
+  type: 'placeMcpServer';
+  furnitureUid: string;
+  name?: string;
 }
 
 export interface DismissCharactersMadeGlobal {
