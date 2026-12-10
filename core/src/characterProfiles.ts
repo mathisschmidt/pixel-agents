@@ -196,7 +196,7 @@ export function parseCharacterProfiles(value: unknown): CharacterProfile[] | nul
 
 /**
  * `profile` with its roles as a character keeps them (cleanRoles), the single `role` older
- * profiles stored folded in, and an empty home dropped; the same object when there is
+ * profiles stored folded in, and an empty Directory dropped; the same object when there is
  * nothing to change.
  */
 function withCleanRoles(profile: CharacterProfile): CharacterProfile {

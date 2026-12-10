@@ -17,6 +17,7 @@ import { PtySessionManager } from '../src/terminal/ptySessionManager.js';
 import {
   launchStandaloneAgent,
   putAgentToSleep,
+  resetAgentSession,
   restoreSleepingAgents,
   sleepForShutdown,
   wakeAgent,
@@ -502,6 +503,45 @@ describe('launchStandaloneAgent', () => {
     // Its new process ending closes it as usual.
     harness.spawned[1].exit(0);
     expect(store.has(id)).toBe(false);
+  });
+
+  it('starts an agent over: a fresh session under the same agent, its character and skills kept', () => {
+    memoryState();
+    const harness = workingPtyManager();
+    const id = launch(harness, { directoryPath: tempDir, palette: 2 })!;
+    const old = { ...store.get(id)! };
+    fs.writeFileSync(old.jsonlFile, '{"type":"user"}\n');
+    broadcasts.length = 0;
+
+    expect(resetAgentSession(deps(harness), id)).toBe(true);
+    harness.spawned[0].exit(0); // the old process reports its end late
+
+    const agent = store.get(id)!;
+    expect(agent.sessionId).not.toBe(old.sessionId);
+    expect(agent).toMatchObject({ palette: 2, repeat: 0, cwd: tempDir, asleep: false });
+    expect(agent.fileOffset).toBe(0);
+    expect(agent.jsonlFile).toBe(path.join(projectDir, `${agent.sessionId}.jsonl`));
+    // a new session (no --resume), in the same Directory
+    expect(harness.spawnArgs[1].args).toEqual(['--session-id', agent.sessionId]);
+    expect(harness.spawnArgs[1].options.cwd).toBe(tempDir);
+    expect(harness.manager.has(id)).toBe(true);
+    expect(runtime.dismissalTracker.isPermanentlyDismissed(old.jsonlFile)).toBe(true);
+    expect(broadcasts).toContainEqual({ type: 'agentSessionReset', id });
+    expect(broadcasts).toContainEqual({
+      type: 'agentContextUsage',
+      id,
+      contextTokens: 0,
+      maxContextTokens: expect.any(Number),
+    });
+    expect(broadcasts.some((m) => m.type === 'agentClosed')).toBe(false);
+
+    // Asleep, it wakes on a fresh session too; an agent that isn't ours stays as it is.
+    putAgentToSleep(deps(harness), id);
+    const asleepSession = store.get(id)!.sessionId;
+    expect(resetAgentSession(deps(harness), id)).toBe(true);
+    expect(store.get(id)?.sessionId).not.toBe(asleepSession);
+    expect(store.get(id)?.asleep).toBe(false);
+    expect(resetAgentSession(deps(harness), 99)).toBe(false);
   });
 
   it('a slept terminal ending late does not close the woken agent', () => {

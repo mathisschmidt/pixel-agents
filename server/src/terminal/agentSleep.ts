@@ -50,6 +50,9 @@ export class AgentSleepScheduler {
       else this.cancel(id);
     } else if (message.type === 'agentToolPermission') {
       this.cancel(id);
+    } else if (message.type === 'agentSessionReset') {
+      // Started over with nothing to do: like a fresh launch, it may sleep later.
+      this.schedule(id);
     } else if (message.type === 'agentAsleep') {
       // Woken without work: it may sleep again later. Asleep: nothing to count.
       if (message.asleep === false) this.schedule(id);

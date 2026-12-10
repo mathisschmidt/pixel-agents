@@ -55,6 +55,7 @@ import { taskWriterBrief } from './taskBoard/taskWriter.js';
 import {
   launchStandaloneAgent,
   putAgentToSleep,
+  resetAgentSession,
   wakeAgent,
 } from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
@@ -266,6 +267,17 @@ export function handleClientMessage(
             typeof msg.directoryPath === 'string' ? msg.directoryPath : undefined,
           ),
         },
+      );
+      break;
+    }
+
+    case 'resetAgentSession': {
+      // Standalone: a fresh session for an agent whose process this server runs.
+      if (!runtime || !ctx.ptyManager || typeof msg.id !== 'number') break;
+      resetAgentSession(
+        { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider },
+        msg.id,
+        { bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false },
       );
       break;
     }

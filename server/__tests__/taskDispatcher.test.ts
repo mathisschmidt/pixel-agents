@@ -281,6 +281,23 @@ describe('TaskDispatcher', () => {
     dispatcher.dispose();
   });
 
+  it('a reset session hands its task back to To do, then takes the next one once up', async () => {
+    const { store, dispatcher, delivered, status, add } = setup({ 1: 'reviewer' });
+    agent(store, 1);
+    status(1, 'waiting');
+    const task = add('Review the PR', 'reviewer');
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(stateOf(task.id)).toMatchObject({ state: 'doing', agentId: 1 });
+
+    store.broadcast({ type: 'agentSessionReset', id: 1 });
+    expect(stateOf(task.id)?.state).toBe('todo');
+    await vi.advanceTimersByTimeAsync(BOOT);
+    // the fresh session gets it again, from the start
+    expect(delivered.map((d) => d.id)).toEqual([1, 1]);
+    expect(stateOf(task.id)).toMatchObject({ state: 'doing', agentId: 1 });
+    dispatcher.dispose();
+  });
+
   it('pastes a task so a newline never submits it early', () => {
     expect(pastedText('a\nb')).toBe('\x1b[200~a\nb\x1b[201~');
     expect(pastedText('x\x1b[201~y')).toBe('\x1b[200~x[201~y\x1b[201~');

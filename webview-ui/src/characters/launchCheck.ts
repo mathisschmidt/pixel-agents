@@ -55,7 +55,7 @@ export function checkLaunch(
   return { kind: 'blocked', refusal: choice };
 }
 
-/** A copy of `profile` for `directoryPath`'s home: its look, roles and name (marked as a
+/** A copy of `profile` for the Directory at `directoryPath`: its look, roles and name (marked as a
  *  copy), attached there. The cast gives it an id of its own. */
 export function duplicateFor(
   profile: CharacterProfile | undefined,
@@ -68,7 +68,7 @@ export function duplicateFor(
   return copy;
 }
 
-/** The home a character belongs to, by the name of its Directory when one is listed. */
+/** The Directory a character belongs to, by the name of its Directory when one is listed. */
 export function directoryLabel(
   profile: CharacterProfile | undefined,
   directories: readonly { name: string; path: string }[],
@@ -105,12 +105,16 @@ export interface OfficeCast {
   openAgent: (agentId: number) => void;
   /** The Directories a character can be attached to (the launch drawer's). */
   directories: readonly LaunchTarget[];
+  /** Agents whose session the office can start over (standalone: a terminal of its own,
+   *  awake or asleep). */
+  resettable: ReadonlySet<number>;
 }
 
 export const OfficeCastContext = createContext<OfficeCast>({
   worn: new Map(),
   openAgent: () => {},
   directories: [],
+  resettable: new Set(),
 });
 
 export const useOfficeCast = (): OfficeCast => useContext(OfficeCastContext);

@@ -28,6 +28,7 @@ import { startFileWatching } from '../fileWatcher.js';
 import { directoryNameFor, hostDirectory } from '../hostDirectory.js';
 import { assignPaletteIfNeeded, chooseLaunchLook, wearCharacter } from '../paletteAssigner.js';
 import { skillBundleFor } from '../skills/skillLibrary.js';
+import { clearAgentActivity } from '../timerManager.js';
 import type { AgentState } from '../types.js';
 import { inheritedEnv, terminalEnv } from './terminalEnv.js';
 import type { TerminalSession, TerminalSessions } from './terminalSessions.js';
@@ -426,6 +427,71 @@ export function wakeAgent(
   store.persist();
   store.broadcast({ type: 'agentAsleep', id, asleep: false });
   console.log(`[Pixel Agents] Terminal: Agent ${id} - woke up (resumed ${agent.sessionId})`);
+  return true;
+}
+
+/**
+ * Start an agent over: its process ends and a fresh session (a new session id, an empty
+ * context) starts in the same Directory, under the same id, so it keeps its character, seat,
+ * card, roles and skills (gathered again, so a skill given since comes along). What its old
+ * session was doing ends with it: its tools, sub-agents and teammates; the old transcript
+ * stays a past conversation, never adopted again. Asleep, it wakes on the fresh session.
+ * `agentSessionReset` tells the office and the task board (its task goes back to To do).
+ * False when it can't (not a terminal of ours, a teammate, no launch command); a session
+ * that would not start leaves it asleep on its old one.
+ */
+export function resetAgentSession(
+  deps: LaunchStandaloneAgentDeps,
+  id: number,
+  options: { bypassPermissions?: boolean } = {},
+): boolean {
+  const { store, runtime, ptyManager, provider } = deps;
+  const agent = store.get(id);
+  if (!agent || agent.leadAgentId !== undefined || !ptyManager.isAvailable()) return false;
+  if (!agent.asleep && !ptyManager.has(id)) return false;
+  const cwd = agent.cwd ?? process.cwd();
+  const dir = provider.getSessionDirs?.(cwd)?.[0];
+  if (!dir || !provider.buildLaunchCommand) return false;
+  // Its process ends the way sleep ends it (the agent stays), then a new one starts.
+  if (!agent.asleep) putAgentToSleep(deps, id);
+  const sessionId = crypto.randomUUID();
+  const launch = provider.buildLaunchCommand(sessionId, cwd, {
+    bypassPermissions: options.bypassPermissions,
+    skillsDir: skillBundleFor(agent.palette),
+  });
+  let session;
+  try {
+    session = ptyManager.create({
+      agentId: id,
+      command: launch.command,
+      args: launch.args,
+      cwd,
+      env: terminalEnv({ ...inheritedEnv(provider), ...launch.env }),
+    });
+  } catch (err) {
+    console.error(`[Pixel Agents] Terminal: Agent ${id} - could not start over: ${String(err)}`);
+    return false;
+  }
+  // The old session is history: what it ran stops showing, its file is never re-adopted.
+  const previous = agent.sessionId;
+  runtime.dismissalTracker.permanentlyDismiss(agent.jsonlFile);
+  runtime.removeTeammates(id);
+  agent.backgroundSpawns.clear();
+  clearAgentActivity(agent, id, store, runtime.permissionTimers);
+  agent.turnActive = false;
+  agent.sessionId = sessionId;
+  agent.projectDir = dir;
+  agent.jsonlFile = path.join(dir, `${sessionId}.jsonl`);
+  agent.fileOffset = 0;
+  agent.lineBuffer = '';
+  agent.asleep = false;
+  agent.startedAt = Date.now();
+  admitTerminalAgent(deps, agent, session);
+  clearContextUsage(id, store);
+  store.persist();
+  store.broadcast({ type: 'agentAsleep', id, asleep: false });
+  store.broadcast({ type: 'agentSessionReset', id });
+  console.log(`[Pixel Agents] Terminal: Agent ${id} - started over (${previous} -> ${sessionId})`);
   return true;
 }
 

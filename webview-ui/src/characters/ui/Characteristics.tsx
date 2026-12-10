@@ -4,7 +4,7 @@
  * Directory, where alone it is offered and launched), its skills, and whether it is at work
  * in the office now (one character runs one session at a time).
  *
- * Name, roles and home are part of the profile: they change the draft, saved with the
+ * Name, roles and Directory are part of the profile: they change the draft, saved with the
  * rest by Save. Skills are the library's (character-skills.json), set at once by id.
  */
 
@@ -43,7 +43,7 @@ function setDirectory(draft: CharacterProfile, path: string): void {
 
 export function CharacteristicsPanel() {
   const { profile, cast, edit, phone } = useStudio();
-  const { directories, worn } = useOfficeCast();
+  const { directories, worn, resettable } = useOfficeCast();
   const actions = useCastActions();
   const roles = cleanRoles(profile.roles);
   const home = directoryOf(profile);
@@ -56,7 +56,8 @@ export function CharacteristicsPanel() {
   for (const role of roles) known.delete(normalizeRole(role));
   // At work: an agent in the office wears it (agents wear the saved list's indices).
   const savedIndex = castStore.getState().profiles.findIndex((p) => p.id === profile.id);
-  const atWork = savedIndex >= 0 && worn.has(savedIndex);
+  const agentId = savedIndex >= 0 ? worn.get(savedIndex) : undefined;
+  const atWork = agentId !== undefined;
 
   return (
     <div className="chv-slot chv-traits" data-testid="characteristics">
@@ -96,7 +97,7 @@ export function CharacteristicsPanel() {
         <h2>Directory</h2>
         <p className="chv-hint">
           Global, it works in every Directory. Attached to one, it works only there and no other
-          home offers it.
+          Directory offers it.
         </p>
         <select
           className="chv-field"
@@ -136,7 +137,21 @@ export function CharacteristicsPanel() {
             ? 'At work in the office now. One character runs one session at a time: duplicate it for another hand.'
             : 'One character runs one session at a time: duplicate it for another hand.'}
         </p>
+        {agentId !== undefined && resettable.has(agentId) && (
+          <p className="chv-hint">
+            Reset session starts it over with an empty context: same character, roles and skills.
+            The old conversation stays in the history, and its task goes back to To do.
+          </p>
+        )}
         <div className="chv-traits-actions">
+          {agentId !== undefined && resettable.has(agentId) && (
+            <ArmedButton
+              as={ViewButton}
+              label="Reset session"
+              confirmLabel={phone ? 'Tap to confirm' : 'Click to confirm'}
+              onConfirm={() => transport.send({ type: 'resetAgentSession', id: agentId })}
+            />
+          )}
           <ViewButton icon="plus" onClick={actions.duplicate}>
             Duplicate
           </ViewButton>

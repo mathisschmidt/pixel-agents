@@ -5,7 +5,7 @@ import { directoryOf } from '../../../core/src/characterDirectories.js';
 import type { CharacterProfile } from '../../../core/src/characterProfiles.js';
 import { MAX_CHARACTER_PROFILES } from '../../../core/src/characterProfiles.js';
 import { useCast } from '../characters/castStore.js';
-import { useOfficeCast } from '../characters/launchCheck.js';
+import { directoryLabel, useOfficeCast } from '../characters/launchCheck.js';
 import { characterLabel } from '../characters/profiles.js';
 import { rosterOrder } from '../characters/recent.js';
 import type { CharacterRenderer } from '../characters/renderer.js';
@@ -278,7 +278,8 @@ function CharacterCard({ index, profile, renderer, dpr, onPick, onEdit }: Charac
   const longPress = useLongPress(() => onEdit(index));
   const label = characterLabel(profile, index);
   // One character, one session: a character at work is pressed to go to its agent.
-  const atWork = useOfficeCast().worn.has(index);
+  const office = useOfficeCast();
+  const atWork = office.worn.has(index);
   const home = directoryOf(profile);
   // A mouse over the card walks the character in place. Mouse only: a tap's
   // emulated hover would leave it walking until the next tap elsewhere.
@@ -299,7 +300,7 @@ function CharacterCard({ index, profile, renderer, dpr, onPick, onEdit }: Charac
           atWork
             ? `${label} is at work: go to it`
             : home
-              ? `${label} works in ${home}`
+              ? `${label} works in ${directoryLabel(profile, office.directories)}`
               : `${label} (global: any Directory)`
         }
         data-at-work={atWork || undefined}

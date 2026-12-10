@@ -527,8 +527,18 @@ function App() {
   // An agent opened from the roster or a refused launch: as its card would (phone: its page).
   openAgentRef.current = isMobile ? mobileShell.openAgent : openAgentFromSidebar;
   const officeCast = useMemo<OfficeCast>(
-    () => ({ worn, openAgent: (agentId) => openAgentRef.current(agentId), directories }),
-    [worn, directories],
+    () => ({
+      worn,
+      openAgent: (agentId) => openAgentRef.current(agentId),
+      directories,
+      // a terminal of the office's own, open or asleep
+      resettable: new Set(
+        [...worn.values()].filter(
+          (id) => terminalAgentIds.includes(id) || getOfficeState().characters.get(id)?.asleep,
+        ),
+      ),
+    }),
+    [worn, directories, terminalAgentIds],
   );
   // A copy (or a new character) for a Directory whose characters are all at work: made in the
   // draft and opened on its Characteristics tab, to name and save.

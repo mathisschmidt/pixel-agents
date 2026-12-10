@@ -30,7 +30,7 @@ export interface TerminalTaskDeliveryDeps {
 
 /**
  * Where an agent wearing `palette` is launched for a task needing `role`: the character's
- * home; for a global character, the one Directory every attached character of that role
+ * Directory; for a global character, the one Directory every attached character of that role
  * belongs to, when they all belong to one; else the server's own directory (undefined).
  */
 export function directoryForCharacter(palette: number, role: string): string | undefined {

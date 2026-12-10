@@ -133,6 +133,7 @@ components:
         - $ref: '#/components/schemas/TasksLoaded'
         # Agents asleep, and the monitor
         - $ref: '#/components/schemas/AgentAsleep'
+        - $ref: '#/components/schemas/AgentSessionReset'
         - $ref: '#/components/schemas/MonitorSnapshot'
         # Skills, quick tasks, the server stopping
         - $ref: '#/components/schemas/SkillsLoaded'
@@ -190,6 +191,7 @@ components:
         - $ref: '#/components/schemas/LaunchTaskWriter'
         - $ref: '#/components/schemas/WakeAgent'
         - $ref: '#/components/schemas/SleepAgent'
+        - $ref: '#/components/schemas/ResetAgentSession'
         - $ref: '#/components/schemas/RequestMonitor'
         - $ref: '#/components/schemas/SaveSkill'
         - $ref: '#/components/schemas/RemoveSkill'
@@ -955,6 +957,21 @@ components:
           type: integer
         asleep:
           type: boolean
+
+    AgentSessionReset:
+      description: |
+        An agent's session was reset (standalone, `resetAgentSession`): its process ended and
+        a fresh session started under the same agent, with the same character, seat, roles and
+        skills, and an empty context. The task it held went back to To do. Broadcast once the
+        new process is up.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: agentSessionReset
+        id:
+          type: integer
 
     MonitorSnapshot:
       description: |
@@ -1980,6 +1997,21 @@ components:
       properties:
         type:
           const: sleepAgent
+        id:
+          type: integer
+
+    ResetAgentSession:
+      description: >-
+        Start an agent over (standalone): its process ends and a fresh session starts in the
+        same Directory, under the same agent, wearing the same character with its skills,
+        with an empty context. Asleep, it wakes on the fresh session. Answered with
+        `agentSessionReset`; an agent whose process this server does not run is left alone.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: resetAgentSession
         id:
           type: integer
 

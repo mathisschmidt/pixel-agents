@@ -107,6 +107,10 @@ _Avoid_: project (that is a Directory), default character (the old per-Directory
 A character runs at most one agent at a time. A launch, or a task, wears a free character; with none free, nothing is launched and the task waits. Never a second copy of a character in other clothes for a launch the office makes (only agents it can't refuse, adopted ones, may repeat a look).
 _Avoid_: instance, clone
 
+**Reset (a session)**:
+Start an agent's session over with an empty context, keeping the agent and its character (look, roles, skills). The old conversation stays in the history. What a session grown too big gets, since a character never runs a second one.
+_Avoid_: restart (the server's), relaunch, new agent
+
 **Task**:
 A piece of work on the task board: a title, details, and the role it needs (or any role). Never assigned to an agent by the user: the board hands it out.
 _Avoid_: ticket, issue, card (that's how the board draws it), subtask (that's a sub-agent's label)

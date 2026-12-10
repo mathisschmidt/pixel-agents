@@ -181,18 +181,24 @@ export class TaskDispatcher {
     this.freeFrom.delete(id);
     this.activeSinceHandOff.delete(id);
     this.cancel(id);
+    this.release(id, { holdFromLaunch: true });
+  };
+
+  /** The tasks `id` holds go back to To do. Held from launch (its agent left): they wait for
+   *  a free agent and never start one. */
+  private release(id: number, { holdFromLaunch = false } = {}): void {
     changeTasks(this.broadcast, (tasks) => {
       const mine = tasks.filter((t) => t.agentId === id && t.state !== 'done');
       if (mine.length === 0) return null;
       for (const task of mine) {
-        this.heldFromLaunch.add(task.id);
+        if (holdFromLaunch) this.heldFromLaunch.add(task.id);
         task.state = 'todo';
         delete task.agentId;
         task.updatedAt = Date.now();
       }
       return tasks;
     });
-  };
+  }
 
   private readonly onBroadcast = (message: Record<string, unknown>): void => {
     if (this.disposed) return;
@@ -201,6 +207,14 @@ export class TaskDispatcher {
       // nobody in the office has gets an agent.
       for (const id of this.freeFrom.keys()) this.schedule(id, 0);
       this.wakeForWaitingTasks();
+      return;
+    }
+    if (message.type === 'agentSessionReset' && typeof message.id === 'number') {
+      // A fresh session knows nothing of the task its old one held: back to To do, for any
+      // free agent of its role (this one too, once its CLI is up).
+      this.release(message.id);
+      this.activeSinceHandOff.delete(message.id);
+      this.markFree(message.id, this.bootDelayMs);
       return;
     }
     if (message.type === 'agentAsleep' && typeof message.id === 'number') {

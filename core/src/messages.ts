@@ -52,6 +52,7 @@ export type ServerMessage =
   | ConversationSearchResults
   | TasksLoaded
   | AgentAsleep
+  | AgentSessionReset
   | MonitorSnapshot
   | SkillsLoaded
   | QuickTasksLoaded
@@ -103,6 +104,7 @@ export type ClientMessage =
   | LaunchTaskWriter
   | WakeAgent
   | SleepAgent
+  | ResetAgentSession
   | RequestMonitor
   | SaveSkill
   | RemoveSkill
@@ -551,6 +553,11 @@ export interface AgentAsleep {
   asleep: boolean;
 }
 
+export interface AgentSessionReset {
+  type: 'agentSessionReset';
+  id: number;
+}
+
 export interface MonitorSnapshot {
   type: 'monitorSnapshot';
   sampledAt: number;
@@ -890,6 +897,11 @@ export interface WakeAgent {
 
 export interface SleepAgent {
   type: 'sleepAgent';
+  id: number;
+}
+
+export interface ResetAgentSession {
+  type: 'resetAgentSession';
   id: number;
 }
 

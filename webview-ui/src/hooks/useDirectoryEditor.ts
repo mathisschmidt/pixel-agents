@@ -34,7 +34,7 @@ type PendingDirectoryMutation =
 /**
  * Attach exactly `characters` to the Directory now at `path` (one that was at
  * `previousPath` moves with it): the others attached there become global. A character's
- * home is part of the cast, so this saves the cast at once.
+ * Directory is part of the cast, so this saves the cast at once.
  */
 function attachDirectoryCharacters(
   characters: readonly number[],
