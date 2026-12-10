@@ -31,7 +31,11 @@ interface LaunchDrawerProps {
 export interface RosterPick {
   palette: number;
   heading: ReactNode;
+  /** The character's Directory: only its Directory is offered. Absent = global, every one. */
+  home?: string;
 }
+
+const pathKey = (p: string) => p.replace(/[\\/]+$/, '');
 
 /**
  * The launch button's drawer: one row per Directory an agent can be launched
@@ -115,9 +119,13 @@ export function LaunchDrawer({
   };
   const pencil = pencilRow && pencilBox ? { directory: pencilRow.directory, ...pencilBox } : null;
 
-  // With a roster pick there are no mug shots: the launch wears the pick.
+  // With a roster pick there are no mug shots: the launch wears the pick. A pick attached
+  // to a Directory is offered only there.
   const select = (directory: Directory, palette?: number) =>
     onSelect(directory, pick ? pick.palette : palette);
+  const home = pick?.home;
+  const shown =
+    home === undefined ? directories : directories.filter((d) => pathKey(d.path) === pathKey(home));
 
   return (
     // Open even with no Directories: `+ Directory` is always worth showing, and
@@ -145,7 +153,12 @@ export function LaunchDrawer({
           className="min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pixel-scrollbar menu-stagger-up"
           onScroll={() => setPencilRow(null)}
         >
-          {directories.map((directory) => (
+          {pick?.home !== undefined && shown.length === 0 && (
+            <div className="px-12 py-6 text-sm text-text-muted max-w-200">
+              Its Directory ({pick.home}) is not in this list. Move it in the Characters view.
+            </div>
+          )}
+          {shown.map((directory) => (
             <DirectoryRow
               key={directory.path}
               directory={directory}

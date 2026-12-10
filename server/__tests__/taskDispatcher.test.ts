@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { normalizeRole } from '../../core/src/tasks.js';
 import { createAgentState } from '../src/agentState.js';
 import { AgentStateStore } from '../src/agentStateStore.js';
 import { addTask, changeTasks, getTasks } from '../src/taskBoard/taskBoard.js';
@@ -21,11 +22,22 @@ function agent(store: AgentStateStore, id: number): void {
   );
 }
 
-function setup(roles: Record<number, string>, opts: { launch?: boolean } = {}) {
+function setup(
+  roles: Record<number, string | string[]>,
+  opts: {
+    launch?: boolean;
+    /** The characters (palettes) of each role. */
+    characters?: Record<string, number[]>;
+    /** The character each agent wears. */
+    palettes?: Record<number, number>;
+  } = {},
+) {
   const store = new AgentStateStore();
   const delivered: { id: number; prompt: string }[] = [];
   const launched: { palette: number; prompt: string }[] = [];
   const woken: { id: number; prompt: string }[] = [];
+  const characters = opts.characters ?? { reviewer: [7] };
+  const palettes: Record<number, number> = { ...opts.palettes };
   let nextId = 50;
   const delivery: TaskDelivery = {
     canDeliver: (id) => store.has(id) && !store.get(id)!.asleep,
@@ -41,15 +53,17 @@ function setup(roles: Record<number, string>, opts: { launch?: boolean } = {}) {
       ? (palette, prompt) => {
           launched.push({ palette, prompt });
           const id = nextId++;
-          roles[id] = palette === 7 ? 'reviewer' : 'other';
+          roles[id] = Object.keys(characters).filter((r) => characters[r].includes(palette));
+          palettes[id] = palette;
           agent(store, id);
           return id;
         }
       : undefined,
   };
   const dispatcher = new TaskDispatcher(store, delivery, {
-    roleOf: (id) => roles[id],
-    characterFor: (role) => (role === 'reviewer' ? 7 : undefined),
+    rolesOf: (id) => [roles[id] ?? []].flat().filter(Boolean),
+    characterOf: (id) => palettes[id],
+    charactersFor: (role) => characters[normalizeRole(role)] ?? [],
     pickupDelayMs: PICKUP,
     bootDelayMs: BOOT,
   });
@@ -156,7 +170,7 @@ describe('TaskDispatcher', () => {
     const second = add('Review the docs', 'reviewer');
     add('Paint the wall', 'painter'); // no character has it: nothing to launch
     await vi.advanceTimersByTimeAsync(0);
-    expect(launched).toHaveLength(1); // one agent per role
+    expect(launched).toHaveLength(1); // one character of the role: one agent
     expect(launched[0].palette).toBe(7);
     expect(launched[0].prompt).toContain('Review the PR');
     expect(stateOf(first.id)).toMatchObject({ state: 'doing', agentId: 50 });
@@ -167,7 +181,7 @@ describe('TaskDispatcher', () => {
   it('wakes a sleeping agent of the role before launching a new one, on the task', async () => {
     const { store, delivered, launched, woken, status, add } = setup(
       { 1: 'reviewer' },
-      { launch: true },
+      { launch: true, palettes: { 1: 7 } },
     );
     agent(store, 1);
     store.get(1)!.asleep = true;
@@ -203,7 +217,7 @@ describe('TaskDispatcher', () => {
   });
 
   it('a task left doing by an agent that fell asleep with the server goes back to it', async () => {
-    const { store, woken, add } = setup({ 1: 'reviewer' });
+    const { store, woken, add } = setup({ 1: 'reviewer' }, { palettes: { 1: 7 } });
     agent(store, 1);
     store.get(1)!.asleep = true;
     const task = add('Review', 'reviewer');
@@ -214,6 +228,57 @@ describe('TaskDispatcher', () => {
     await vi.advanceTimersByTimeAsync(BOOT + 1);
     expect(woken.map((w) => w.id)).toEqual([1]);
     expect(stateOf(task.id)).toMatchObject({ state: 'doing', agentId: 1 });
+  });
+
+  it('takes the tasks of any of its roles', async () => {
+    const { store, dispatcher, delivered, status, add } = setup({ 1: ['frontend', 'reviewer'] });
+    agent(store, 1);
+    status(1, 'waiting');
+    add('Review the PR', 'Reviewer');
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(delivered.map((d) => d.id)).toEqual([1]);
+    status(1, 'active');
+    status(1, 'waiting');
+    add('Fix the header', 'frontend');
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(delivered.map((d) => d.id)).toEqual([1, 1]);
+    dispatcher.dispose();
+  });
+
+  it('launches one free character per task, never one already at work', async () => {
+    const { store, dispatcher, launched, status, add } = setup(
+      { 1: 'reviewer' },
+      { launch: true, characters: { reviewer: [7, 8] }, palettes: { 1: 7 } },
+    );
+    agent(store, 1);
+    status(1, 'active'); // at work on something of its own
+    const first = add('Review the PR', 'reviewer');
+    const second = add('Review the docs', 'reviewer');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(launched.map((l) => l.palette)).toEqual([8]); // 7 is at work: never a second copy
+    expect(stateOf(first.id)).toMatchObject({ state: 'doing', agentId: 50 });
+    expect(stateOf(second.id)?.state).toBe('todo'); // nobody free: it waits
+
+    // The busy one finishes: it takes the waiting task, nothing new is launched.
+    status(1, 'waiting');
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(stateOf(second.id)).toMatchObject({ state: 'doing', agentId: 1 });
+    expect(launched).toHaveLength(1);
+    dispatcher.dispose();
+  });
+
+  it('launches nobody for a task a free agent of its role will take', async () => {
+    const { store, dispatcher, launched, delivered, status, add } = setup(
+      { 1: 'reviewer' },
+      { launch: true, characters: { reviewer: [7, 8] }, palettes: { 1: 7 } },
+    );
+    agent(store, 1);
+    status(1, 'waiting'); // done: free
+    add('Review the PR', 'reviewer');
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(launched).toEqual([]);
+    expect(delivered.map((d) => d.id)).toEqual([1]);
+    dispatcher.dispose();
   });
 
   it('pastes a task so a newline never submits it early', () => {

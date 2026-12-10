@@ -26,7 +26,7 @@ import { clearContextUsage } from '../contextUsage.js';
 import { directoryAt } from '../directories.js';
 import { startFileWatching } from '../fileWatcher.js';
 import { directoryNameFor, hostDirectory } from '../hostDirectory.js';
-import { assignPaletteIfNeeded } from '../paletteAssigner.js';
+import { assignPaletteIfNeeded, chooseLaunchLook, wearCharacter } from '../paletteAssigner.js';
 import { skillBundleFor } from '../skills/skillLibrary.js';
 import type { AgentState } from '../types.js';
 import { inheritedEnv, terminalEnv } from './terminalEnv.js';
@@ -46,9 +46,13 @@ export interface LaunchStandaloneAgentOptions {
   /** Read from the host's persisted permission posture by the caller; never a
    *  per-launch choice made in the office. */
   bypassPermissions?: boolean;
-  /** The character picked from the roster (a palette index). Out of range or
-   *  absent, the Directory's default characters apply, else a random pick. */
+  /** The character picked from the roster (a palette index). Absent, one of the
+   *  Directory's own characters no agent wears, else a free global one. One character
+   *  runs one session: a pick someone wears, or one attached to another Directory, is
+   *  refused (a resume then wears another free character). */
   palette?: number;
+  /** Told why, when the launch is refused (no free character it may wear). */
+  onRefused?: (reason: string) => void;
   /** Resume this past session instead of starting a new one: same session
    *  id, same transcript (read from its end), and the seat its agent sat in
    *  when that one is free. */
@@ -95,10 +99,19 @@ export function launchStandaloneAgent(
   const jsonlFile = options.resume?.transcript ?? path.join(dirs[0], `${sessionId}.jsonl`);
   const projectDir = path.dirname(jsonlFile);
 
-  const id = store.nextAgentId.current++;
-
-  // The Directory launched into, if the cwd is one: its name and its default characters.
+  // The Directory launched into, if the cwd is one: its name and its own characters.
   const directory = directoryAt(cwd, [hostDirectory()]);
+  // One character, one session: the look is settled before anything starts. A resumed
+  // conversation wears the character it had when that one is free here, else another.
+  let look = chooseLaunchLook(store, { picked: options.palette, directory, directoryPath: cwd });
+  if (!look.ok && options.resume) look = chooseLaunchLook(store, { directory, directoryPath: cwd });
+  if (!look.ok) {
+    console.log(`[Pixel Agents] Terminal: launch refused -- ${look.reason}`);
+    options.onRefused?.(look.reason);
+    return null;
+  }
+
+  const id = store.nextAgentId.current++;
   const agent = createAgentState({
     id,
     sessionId,
@@ -130,7 +143,7 @@ export function launchStandaloneAgent(
   // Server-side, like every other creation path: the palette rides the
   // agentCreated broadcast and is persisted with the agent, so a reload
   // restores the same character without the webview having to save it back.
-  assignPaletteIfNeeded(agent, store, { picked: options.palette, directory });
+  wearCharacter(agent, store, look.palette);
 
   // Built once the look is known: the character it wears brings its skills.
   const launch = provider.buildLaunchCommand(sessionId, cwd, {

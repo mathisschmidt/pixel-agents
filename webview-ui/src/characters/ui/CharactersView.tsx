@@ -25,7 +25,7 @@ import { type BoxSize, useBoxSize } from '../../hooks/useBoxSize.js';
 import { useDevicePixelRatio } from '../../hooks/useDevicePixelRatio.js';
 import { castStore, useCast } from '../castStore.js';
 import { FRAME_COUNT, SHEET_H, SHEET_W } from '../sheet.js';
-import { type ColorKey, type TabKey, tabPiece, TABS, wornPieces } from '../slots.js';
+import { type ColorKey, tabPiece, TABS, wornPieces } from '../slots.js';
 import { FRAME_H, useCanvasSnapping } from './pixelCanvas.js';
 import { HistoryButtons, PhoneDock, RosterPane } from './Roster.js';
 import { SaveButton } from './SaveButton.js';
@@ -37,11 +37,14 @@ import {
   type StatusKind,
   type Studio,
   StudioContext,
+  type StudioTab,
 } from './studio.js';
 import { Wardrobe } from './Wardrobe.js';
 
 interface CharactersViewProps {
   phone: boolean;
+  /** The tab it opens on (default: the body's). */
+  initialTab?: StudioTab;
   onClose: () => void;
 }
 
@@ -82,7 +85,7 @@ function isTextEntry(target: EventTarget | null): boolean {
   return target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'range';
 }
 
-export function CharactersView({ phone, onClose }: CharactersViewProps) {
+export function CharactersView({ phone, initialTab = 'body', onClose }: CharactersViewProps) {
   const store = useCast();
   // the view shows and edits the draft (the saved list until the first change)
   const cast = useMemo(() => ({ ...store, profiles: store.draft ?? store.profiles }), [store]);
@@ -96,7 +99,9 @@ export function CharactersView({ phone, onClose }: CharactersViewProps) {
     },
     [rootBoxRef],
   );
-  const [tab, setTab] = useState<TabKey>('body');
+  const [tab, setTab] = useState<StudioTab>(initialTab);
+  // Asked for a tab while open (a character to check): show it.
+  useEffect(() => setTab(initialTab), [initialTab]);
   const [pickerOpen, setPickerOpen] = useState<ColorKey | null>(null);
   const [editor, setEditorState] = useState<EditorState | null>(null);
   const [phoneMode, setPhoneModeState] = useState<PhoneMode>('wardrobe');
@@ -143,10 +148,8 @@ export function CharactersView({ phone, onClose }: CharactersViewProps) {
     (frame: number, pix?: string) => {
       if (!profile || !renderer) return;
       const worn = wornPieces(renderer.wardrobe, profile);
-      const wanted = tabPiece(
-        TABS.find((t) => t.key === tab)!,
-        profile,
-      );
+      const def = TABS.find((t) => t.key === tab);
+      const wanted = def ? tabPiece(def, profile) : null;
       const piece = pix ?? (worn.find((p) => p.pix === wanted) ?? worn[0])?.pix ?? 'body';
       setEditorState({ pix: piece, frame, tool: 'pencil', color: null, fade: false, front: false });
       if (phone) setPhoneMode('tile');

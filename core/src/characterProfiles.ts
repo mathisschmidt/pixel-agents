@@ -18,6 +18,7 @@ import type {
   CharacterPixelEdits,
   CharacterProfile as GeneratedCharacterProfile,
 } from './messages.js';
+import { cleanRoles } from './tasks.js';
 
 /**
  * The profile shapes are the wire contract's (core/asyncapi.yaml, generated into messages.ts):
@@ -59,7 +60,7 @@ export const DEFAULT_EYE_ROWS: EyeRows = 'bottom';
 export type CharacterProfile = Omit<GeneratedCharacterProfile, 'eyeRows'> & { eyeRows?: EyeRows };
 
 /** The generated profile's string fields that aren't part ids. */
-type NonSlotString = 'id' | 'name' | 'role' | 'eyeShape' | 'eyeRows';
+type NonSlotString = 'id' | 'name' | 'role' | 'directory' | 'eyeShape' | 'eyeRows';
 type GeneratedSlot = {
   [K in keyof GeneratedCharacterProfile]-?: GeneratedCharacterProfile[K] extends string | undefined
     ? K extends NonSlotString
@@ -98,8 +99,15 @@ const CHARACTER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A fresh character id. */
 export const newCharacterId = (): string => newLocalId('c', 6);
-/** Every profile field that holds a string besides the body (name, role, eye shape, part ids). */
-const STRING_FIELDS = ['name', 'role', 'eyeShape', ...CHARACTER_SLOTS.filter((s) => s !== 'body')];
+/** Every profile field that holds a string besides the body (name, the legacy single role,
+ *  its Directory, eye shape, part ids). */
+const STRING_FIELDS = [
+  'name',
+  'role',
+  'directory',
+  'eyeShape',
+  ...CHARACTER_SLOTS.filter((s) => s !== 'body'),
+];
 
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
@@ -153,6 +161,11 @@ export function isCharacterProfile(value: unknown): value is CharacterProfile {
   if (value.eyeRows !== undefined && !(EYE_ROWS as readonly unknown[]).includes(value.eyeRows))
     return false;
   if (value.v !== undefined && !isFiniteNumber(value.v)) return false;
+  if (
+    value.roles !== undefined &&
+    !(Array.isArray(value.roles) && value.roles.every((r) => typeof r === 'string'))
+  )
+    return false;
   if (value.colors !== undefined && !isMapOf(value.colors, isCharacterColor)) return false;
   if (value.edits !== undefined && !isMapOf(value.edits, isCharacterPixelEdits)) return false;
   return true;
@@ -173,12 +186,37 @@ export function parseCharacterProfiles(value: unknown): CharacterProfile[] | nul
   if (!value.every(isCharacterProfile)) return null;
   const taken = new Set<string>();
   return value.map((p, i) => {
-    const next = migrateCharacterProfile(p);
+    const next = withCleanRoles(migrateCharacterProfile(p));
     let id = next.id ?? `char-${i}`;
     for (let n = i; taken.has(id); n += value.length) id = `${id.slice(0, 50)}-${n}`;
     taken.add(id);
     return id === next.id ? next : { ...next, id };
   });
+}
+
+/**
+ * `profile` with its roles as a character keeps them (cleanRoles), the single `role` older
+ * profiles stored folded in, and an empty home dropped; the same object when there is
+ * nothing to change.
+ */
+function withCleanRoles(profile: CharacterProfile): CharacterProfile {
+  const { role, roles, directory } = profile;
+  const clean = cleanRoles([...(roles ?? []), ...(role === undefined ? [] : [role])]);
+  const rolesKept =
+    role === undefined &&
+    (roles === undefined
+      ? clean.length === 0
+      : roles.length === clean.length && roles.every((r, i) => r === clean[i]));
+  const directoryKept = directory === undefined || directory.trim() === directory;
+  if (rolesKept && directoryKept && directory !== '') return profile;
+  const next: CharacterProfile = { ...profile };
+  delete next.role;
+  if (clean.length > 0) next.roles = clean;
+  else delete next.roles;
+  const home = directory?.trim();
+  if (home) next.directory = home;
+  else delete next.directory;
+  return next;
 }
 
 /**

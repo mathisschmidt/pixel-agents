@@ -4,7 +4,8 @@
  *
  * Pure (no DOM, no Node): the server owns the list (~/.pixel-agents/tasks.json) and hands
  * tasks out; the webview shows them and draws the roles. A task names the ROLE it needs,
- * never an agent: an agent's role is the role of the character it wears (profile.role).
+ * never an agent: an agent's roles are the roles of the character it wears (profile.roles),
+ * and it takes the tasks of any of them.
  */
 
 import { isRecord } from './isRecord.js';
@@ -21,6 +22,8 @@ export const MAX_TASK_TITLE_LENGTH = 200;
 export const MAX_TASK_DETAILS_LENGTH = 8000;
 /** Longest role kept (a character's role or a task's). */
 export const MAX_ROLE_LENGTH = 60;
+/** The most roles a character keeps. */
+export const MAX_CHARACTER_ROLES = 12;
 
 const TASK_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -33,20 +36,43 @@ export function normalizeRole(role: string | undefined): string {
   return (role ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-/** Whether an agent whose character has `agentRole` may take a task needing `taskRole`.
- *  An agent without a role never takes a task; a task without one goes to any agent with one. */
-export function roleTakes(agentRole: string | undefined, taskRole: string | undefined): boolean {
-  const agent = normalizeRole(agentRole);
-  if (!agent) return false;
-  const task = normalizeRole(taskRole);
-  return !task || task === agent;
+/** A character's roles, or a task's, in one shape: one role, several, or none. */
+export type Roles = string | readonly string[] | undefined;
+
+/** `roles` as a list of roles (each trimmed, one spelling per role, empty ones dropped,
+ *  at most MAX_CHARACTER_ROLES of MAX_ROLE_LENGTH): what a character keeps. Anything that
+ *  is not a string or a list of strings is no role. */
+export function cleanRoles(roles: unknown): string[] {
+  const list = typeof roles === 'string' ? [roles] : Array.isArray(roles) ? roles : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const role of list) {
+    if (typeof role !== 'string') continue;
+    const kept = role.trim().replace(/\s+/g, ' ').slice(0, MAX_ROLE_LENGTH).trim();
+    const key = normalizeRole(kept);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(kept);
+    if (out.length === MAX_CHARACTER_ROLES) break;
+  }
+  return out;
 }
 
-/** The task an agent with `agentRole` takes next: the oldest To do one it may take. */
-export function nextTaskFor(tasks: readonly Task[], agentRole: string | undefined): Task | null {
+/** Whether an agent whose character has `agentRoles` may take a task needing `taskRole`.
+ *  An agent without a role never takes a task; a task without one goes to any agent with one;
+ *  a task with one goes to an agent having it among its roles. */
+export function roleTakes(agentRoles: Roles, taskRole: string | undefined): boolean {
+  const agent = cleanRoles(agentRoles).map(normalizeRole);
+  if (agent.length === 0) return false;
+  const task = normalizeRole(taskRole);
+  return !task || agent.includes(task);
+}
+
+/** The task an agent with `agentRoles` takes next: the oldest To do one it may take. */
+export function nextTaskFor(tasks: readonly Task[], agentRoles: Roles): Task | null {
   let next: Task | null = null;
   for (const task of tasks) {
-    if (task.state !== 'todo' || !roleTakes(agentRole, task.role)) continue;
+    if (task.state !== 'todo' || !roleTakes(agentRoles, task.role)) continue;
     if (!next || task.createdAt < next.createdAt) next = task;
   }
   return next;

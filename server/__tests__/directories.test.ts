@@ -3,6 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { DEFAULT_CHARACTER_PROFILES } from '../../core/src/defaultCharacterProfiles.js';
+import { writeCharacterProfiles } from '../src/characterProfilesPersistence.js';
 import { readConfig } from '../src/configPersistence.js';
 import {
   buildDirectoryUnion,
@@ -180,34 +182,25 @@ describe('directories', () => {
       expect(readConfig().directories).toEqual([]);
     });
 
-    it('stores default characters (deduped, valid indices only) and lists them', () => {
-      saveUserDirectory({
-        name: 'Mine',
-        path: alpha,
-        characters: [3, 1, 3, -1, 2.5, 'x', 0],
-        characterOrder: 'random',
-      });
+    it('stores the pick order, never characters: a Directory lists the ones attached to it', () => {
+      const cast = DEFAULT_CHARACTER_PROFILES.map((p, i) =>
+        i === 1 || i === 3 ? { ...p, directory: alpha } : i === 2 ? { ...p, directory: beta } : p,
+      );
+      expect(writeCharacterProfiles(cast)).toBe(true);
+      saveUserDirectory({ name: 'Mine', path: alpha, characterOrder: 'random' });
 
-      const stored = { name: 'Mine', path: alpha, characters: [3, 1, 0], characterOrder: 'random' };
+      const stored = { name: 'Mine', path: alpha, characterOrder: 'random' };
       expect(readConfig().directories).toEqual([stored]);
-      expect(listDirectories([])).toEqual([{ ...stored, source: 'user' }]);
-    });
-
-    it('stores no character fields when there are no defaults, nor the default order', () => {
-      saveUserDirectory({ name: 'Mine', path: alpha, characters: [], characterOrder: 'random' });
-      saveUserDirectory({ name: 'Other', path: beta, characters: [2], characterOrder: 'priority' });
-
-      expect(readConfig().directories).toEqual([
-        { name: 'Mine', path: alpha },
-        { name: 'Other', path: beta, characters: [2] },
+      expect(listDirectories([{ name: 'beta', path: `${beta}/` }])).toEqual([
+        { name: 'beta', path: `${beta}/`, source: 'host', characters: [2] },
+        { ...stored, source: 'user', characters: [1, 3] },
       ]);
     });
 
-    it('an edit replaces the defaults with the ones it sends', () => {
-      saveUserDirectory({ name: 'Mine', path: alpha, characters: [1, 2] });
-      saveUserDirectory({ name: 'Mine', path: alpha, previousPath: alpha, characters: [4] });
+    it('stores no order field for the default order', () => {
+      saveUserDirectory({ name: 'Mine', path: alpha, characterOrder: 'priority' });
 
-      expect(readConfig().directories).toEqual([{ name: 'Mine', path: alpha, characters: [4] }]);
+      expect(readConfig().directories).toEqual([{ name: 'Mine', path: alpha }]);
     });
 
     it('removes an entry without touching the others', () => {

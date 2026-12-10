@@ -12,7 +12,8 @@ export interface DirectoryModalValues {
   path: string;
   /** Areas this Directory's future agents should be seated in. */
   areas: string[];
-  /** Default characters for its launches, highest priority first. */
+  /** The characters to attach to it (attached on save, once the host says which path it
+   *  stored; the others attached there become global). */
   characters: number[];
   characterOrder: DirectoryCharacterOrder;
 }

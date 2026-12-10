@@ -19,7 +19,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+import { charactersOfDirectory } from '../../core/src/characterDirectories.js';
 import type { Directory } from '../../core/src/messages.js';
+import { getCharacterProfiles } from './characterProfilesStore.js';
 import {
   readConfig,
   type UserDirectory,
@@ -126,9 +128,16 @@ function userDirectory(user: UserDirectory): Directory {
   return { ...user, source: 'user' };
 }
 
-/** The union for this host, read fresh from the shared config. */
+/** The union for this host, read fresh from the shared config, each with its own
+ *  characters: the profiles attached to its path, in the cast's order. */
 export function listDirectories(hostDirectories: HostDirectoryEntry[]): Directory[] {
-  return buildDirectoryUnion(readConfig().directories, hostDirectories);
+  const profiles = getCharacterProfiles();
+  return buildDirectoryUnion(readConfig().directories, hostDirectories).map((directory) => {
+    const rest = { ...directory };
+    delete rest.characters;
+    const characters = charactersOfDirectory(profiles, directory.path, normalizeDirectoryPath);
+    return characters.length > 0 ? { ...rest, characters } : rest;
+  });
 }
 
 /**
@@ -140,8 +149,7 @@ export function saveUserDirectory(input: {
   name: string;
   path: string;
   previousPath?: string;
-  /** Default characters, as sent (validated here). */
-  characters?: unknown;
+  /** How a launch here picks among its own characters, as sent (validated here). */
   characterOrder?: unknown;
 }): DirectoryStoreResult {
   const validation = validateDirectoryPath(input.path);
@@ -162,7 +170,11 @@ export function saveUserDirectory(input: {
     const key = normalizeDirectoryPath(entry.path);
     return key !== newKey && key !== previousKey;
   });
-  const stored = withDirectoryCharacters({ name, path: resolvedPath }, input);
+  // A Directory's characters are the profiles attached to it, never stored here.
+  const stored = withDirectoryCharacters(
+    { name, path: resolvedPath },
+    { characterOrder: input.characterOrder },
+  );
   cfg.directories.push(stored);
 
   if (!writeConfig(cfg)) {
@@ -186,7 +198,7 @@ export function removeUserDirectory(rawPath: string): DirectoryRemoveResult {
 }
 
 /**
- * The Directory sitting at `launchPath` (default characters included), or
+ * The Directory sitting at `launchPath` (its own characters included), or
  * undefined when the launch went somewhere that isn't one.
  *
  * Its name is what an agent wears as its origin label, and — because Area mappings
@@ -244,7 +256,6 @@ export function handleDirectoryClientMessage(
         name: typeof msg.name === 'string' ? msg.name : '',
         path: submittedPath,
         previousPath: typeof msg.previousPath === 'string' ? msg.previousPath : undefined,
-        characters: msg.characters,
         characterOrder: msg.characterOrder,
       });
       if (!result.ok) {

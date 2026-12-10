@@ -138,6 +138,9 @@ components:
         - $ref: '#/components/schemas/SkillsLoaded'
         - $ref: '#/components/schemas/QuickTasksLoaded'
         - $ref: '#/components/schemas/ServerStopping'
+        # Characters and their Directories
+        - $ref: '#/components/schemas/CharactersMadeGlobal'
+        - $ref: '#/components/schemas/LaunchRefused'
         # Terminal (standalone embedded terminal control plane)
         - $ref: '#/components/schemas/TerminalAvailability'
         - $ref: '#/components/schemas/TerminalSessionOpened'
@@ -193,6 +196,7 @@ components:
         - $ref: '#/components/schemas/SetCharacterSkills'
         - $ref: '#/components/schemas/SaveQuickTask'
         - $ref: '#/components/schemas/RemoveQuickTask'
+        - $ref: '#/components/schemas/DismissCharactersMadeGlobal'
         - $ref: '#/components/schemas/RequestDiagnostics'
       discriminator: type
 
@@ -1032,6 +1036,42 @@ components:
           type: integer
           description: How many agent sessions it was running.
 
+    CharactersMadeGlobal:
+      description: |
+        Characters the move to one Directory per character made global (privileged offices
+        only): each was a default character of several Directories, so it could not be
+        attached to one of them. Sent on `webviewReady` while the list is not empty (only
+        the ones still in the cast and still global), and broadcast empty once an office
+        dismisses it. The office shows them in a warning, to be attached again.
+      type: object
+      additionalProperties: false
+      required: [type, characterIds]
+      properties:
+        type:
+          const: charactersMadeGlobal
+        characterIds:
+          type: array
+          description: The characters' permanent ids.
+          items:
+            type: string
+
+    LaunchRefused:
+      description: |
+        A launch this office asked for did not happen, answered to it alone (standalone):
+        one character runs one session at a time, and a character attached to a Directory
+        works only there. `reason` is the sentence to show.
+      type: object
+      additionalProperties: false
+      required: [type, reason]
+      properties:
+        type:
+          const: launchRefused
+        reason:
+          type: string
+        directoryPath:
+          type: string
+          description: The Directory the launch was for, when it named one.
+
     TasksLoaded:
       description: |
         Every task on the task board (~/.pixel-agents/tasks.json, shared by every office on
@@ -1743,14 +1783,19 @@ components:
         previousPath:
           type: string
           description: Path of the entry being edited. Absent when adding.
-        characters:
-          type: array
-          description: Default characters (profile indices), highest priority first.
-          items:
-            type: integer
-            minimum: 0
         characterOrder:
           $ref: '#/components/schemas/DirectoryCharacterOrder'
+
+    DismissCharactersMadeGlobal:
+      description: |
+        The office saw the characters made global (`charactersMadeGlobal`): forget the list.
+        Broadcast back as an empty `charactersMadeGlobal`.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: dismissCharactersMadeGlobal
 
     RemoveDirectory:
       description: >-
@@ -2028,7 +2073,16 @@ components:
       description: The host the office runs on.
       type: object
       additionalProperties: false
-      required: [platform, cpuCount, totalMemoryBytes, freeMemoryBytes, loadAverage, serverMemoryBytes, processStats]
+      required:
+        [
+          platform,
+          cpuCount,
+          totalMemoryBytes,
+          freeMemoryBytes,
+          loadAverage,
+          serverMemoryBytes,
+          processStats,
+        ]
       properties:
         platform:
           type: string
@@ -2279,9 +2333,10 @@ components:
         characters:
           type: array
           description: >-
-            Default characters for agents launched here, as indices into the
-            character profiles, highest priority first. Absent or empty = no
-            defaults (the server picks at random). A roster pick always wins.
+            The characters attached to this Directory (their profile's `directory`
+            is its path), as indices into the character profiles, in the cast's
+            order. Derived by the server from the profiles, never stored here.
+            Absent or empty = none: launches here wear global characters.
           items:
             type: integer
             minimum: 0
@@ -2290,10 +2345,10 @@ components:
 
     DirectoryCharacterOrder:
       description: |
-        How a launch into a Directory picks from its default `characters`.
-        `priority`: the first one no agent in the office wears; all worn, a random
-        pick from the whole cast. `random`: a random one no agent wears; all worn,
-        a random one of them. Absent = `priority`.
+        How a launch into a Directory picks from its own `characters`.
+        `priority`: the first one no agent in the office wears. `random`: a random
+        one no agent wears. All worn, a free global character; none free, the launch
+        is refused (one character, one session). Absent = `priority`.
       type: string
       enum: [priority, random]
 
@@ -2350,12 +2405,25 @@ components:
             gives those `char-<index>`.
         name:
           type: string
+        roles:
+          type: array
+          description: |
+            What the character is for, in the user's words ("frontend", "reviewer"), one or
+            more. An agent wearing a character with roles works the task board, taking the
+            tasks of any of them; one without never gets a task.
+          items:
+            type: string
         role:
           type: string
           description: |
-            What the character is for, in the user's words ("frontend", "reviewer"). An agent
-            wearing a character with a role works the task board; one without never gets a
-            task.
+            A single role, as profiles stored it before `roles`. Read into `roles` by the
+            validator; never written.
+        directory:
+          type: string
+          description: |
+            The Directory the character belongs to: a Directory's path. Absent = global,
+            usable in every Directory. An attached character is offered and launched only
+            in its Directory.
         body:
           type: string
           description: Body build ('flat' or 'bust'). The only required part.

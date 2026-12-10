@@ -13,6 +13,7 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react';
 
 import type { QuickTask, Task, TaskState } from '../../../core/src/messages.js';
 import {
+  cleanRoles,
   MAX_QUICK_TASK_LABEL_LENGTH,
   MAX_TASK_DETAILS_LENGTH,
   MAX_TASK_TITLE_LENGTH,
@@ -101,8 +102,10 @@ export function TaskBoardModal({
   const roles = useMemo(() => {
     const byKey = new Map<string, string>();
     for (const profile of cast.profiles) {
-      const key = normalizeRole(profile.role);
-      if (key && !byKey.has(key)) byKey.set(key, profile.role!.trim());
+      for (const role of cleanRoles(profile.roles)) {
+        const key = normalizeRole(role);
+        if (!byKey.has(key)) byKey.set(key, role);
+      }
     }
     const key = normalizeRole(room?.role);
     if (key && !byKey.has(key)) byKey.set(key, room!.role!.trim());

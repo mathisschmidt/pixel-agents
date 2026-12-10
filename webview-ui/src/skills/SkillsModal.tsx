@@ -157,8 +157,8 @@ function ByCharacter({
         >
           <h3 className="m-0 text-base text-text">
             {current.profile.name || `char_${current.palette}`}
-            {current.profile.role ? (
-              <span className="text-sm text-text-muted"> · {current.profile.role}</span>
+            {current.profile.roles?.length ? (
+              <span className="text-sm text-text-muted"> · {current.profile.roles.join(', ')}</span>
             ) : null}
           </h3>
           {skills.length === 0 ? (

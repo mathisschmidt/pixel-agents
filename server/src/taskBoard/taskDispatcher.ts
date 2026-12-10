@@ -7,28 +7,38 @@
  * surface only says how to type into one of its agents' terminals (TaskDelivery).
  *
  * The rules:
- * - An agent works the board only if the character it wears has a role, and only if the
+ * - An agent works the board only if the character it wears has roles, and only if the
  *   office can type into its terminal (a launched agent, never an adopted or headless one,
- *   never a teammate or a sub-agent).
+ *   never a teammate or a sub-agent). It takes the tasks of any of its roles.
  * - It picks up a task once it is Done (its turn ended, nothing pending) and has rested
  *   TASK_PICKUP_DELAY_MS — or, freshly launched, after TASK_BOOT_DELAY_MS: the oldest To do
- *   task its role takes (core/src/tasks.ts). The task goes to Doing, and its prompt is typed
+ *   task its roles take (core/src/tasks.ts). The task goes to Doing, and its prompt is typed
  *   into the terminal.
  * - Its next turn end settles the task: Waiting when it asked the user something, Done
  *   otherwise. A turn end heard before the agent was seen active again is the previous turn's
  *   and settles nothing.
- * - A To do task whose role NO live agent in the office has staffs the role, where the surface
- *   can (standalone): a sleeping agent with that role first (TaskDelivery.wake, its resumed
- *   session starting on the task), else a new agent wearing the first character with that
- *   role (TaskDelivery.launch). A task for any role waits for an agent.
+ * - One character, one session: a task goes only to a FREE character of its role. Where the
+ *   surface can (standalone), a To do task no free agent in the office will take staffs its
+ *   role: a sleeping agent wearing a character with the role first (TaskDelivery.wake, its
+ *   resumed session starting on the task), else a character with the role no agent wears
+ *   (TaskDelivery.launch). A character already at work is never launched again: with none
+ *   free, the task waits. More hands are the user's call (a new or duplicated character). A
+ *   task for any role waits for an agent.
  * - An agent that leaves the office hands its task back to To do, where it waits for a free
  *   agent of its role: closing an agent never launches its replacement. A task still held by
  *   an agent that is not in the office once it has settled (the server stopped under it) goes
  *   back to To do the same way.
  */
 
+import { charactersForRole } from '../../../core/src/characterDirectories.js';
 import type { Task } from '../../../core/src/messages.js';
-import { nextTaskFor, normalizeRole, taskOf, taskPrompt } from '../../../core/src/tasks.js';
+import {
+  nextTaskFor,
+  normalizeRole,
+  roleTakes,
+  taskOf,
+  taskPrompt,
+} from '../../../core/src/tasks.js';
 import type { AgentStateStore } from '../agentStateStore.js';
 import { getCharacterProfiles } from '../characterProfilesStore.js';
 import { TASK_BOOT_DELAY_MS, TASK_PICKUP_DELAY_MS } from '../constants.js';
@@ -40,22 +50,27 @@ export interface TaskDelivery {
   canDeliver(agentId: number): boolean;
   /** Type `prompt` into the agent's terminal and submit it. */
   deliver(agentId: number, prompt: string): void;
-  /** Launch a new agent wearing character `palette`, its session starting on `prompt`.
-   *  Its id, or null when it could not start. Absent: this surface never launches for tasks. */
-  launch?(palette: number, prompt: string): number | null;
+  /** Launch a new agent wearing character `palette` (no agent wears it), its session
+   *  starting on `prompt`, a task needing `role`. Its id, or null when it could not start.
+   *  Absent: this surface never launches for tasks. */
+  launch?(palette: number, prompt: string, role: string): number | null;
   /** Wake a sleeping agent, its resumed session starting on `prompt`. False when it can't.
    *  Absent: this surface has no sleeping agents. */
   wake?(agentId: number, prompt: string): boolean;
-  /** Whether this agent is asleep (it has a role, but no process to type into). */
+  /** Whether this agent is asleep (it has roles, but no process to type into). */
   isAsleep?(agentId: number): boolean;
 }
 
 export interface TaskDispatcherOptions {
-  /** The role of the character an agent wears (default: its profile's role). */
-  roleOf?: (agentId: number) => string | undefined;
-  /** The character to wake for a role: a palette, or undefined when no character has it
-   *  (default: the first profile with that role). */
-  characterFor?: (role: string) => number | undefined;
+  /** The roles of the character an agent wears (default: its profile's roles; none for a
+   *  teammate or sub-agent, whose work is its lead's). */
+  rolesOf?: (agentId: number) => readonly string[];
+  /** The character an agent's session holds, a palette (default: the one a top-level agent
+   *  wears; none for a teammate or sub-agent, which wears its lead's). */
+  characterOf?: (agentId: number) => number | undefined;
+  /** The characters whose roles take a task needing `role`, palettes in the cast's order
+   *  (default: from the profiles). */
+  charactersFor?: (role: string) => number[];
   pickupDelayMs?: number;
   bootDelayMs?: number;
 }
@@ -74,8 +89,9 @@ export class TaskDispatcher {
   private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
   /** Tasks whose agent left: they wait for a free agent and never launch one. */
   private readonly heldFromLaunch = new Set<string>();
-  private readonly roleOf: (agentId: number) => string | undefined;
-  private readonly characterFor: (role: string) => number | undefined;
+  private readonly rolesOf: (agentId: number) => readonly string[];
+  private readonly characterOf: (agentId: number) => number | undefined;
+  private readonly charactersFor: (role: string) => number[];
   private readonly pickupDelayMs: number;
   private readonly bootDelayMs: number;
   private disposed = false;
@@ -85,8 +101,10 @@ export class TaskDispatcher {
     private readonly delivery: TaskDelivery,
     options: TaskDispatcherOptions = {},
   ) {
-    this.roleOf = options.roleOf ?? ((id) => this.characterRole(id));
-    this.characterFor = options.characterFor ?? firstCharacterWithRole;
+    this.rolesOf = options.rolesOf ?? ((id) => this.characterRoles(id));
+    this.characterOf = options.characterOf ?? ((id) => this.wornCharacter(id));
+    this.charactersFor =
+      options.charactersFor ?? ((role) => charactersForRole(getCharacterProfiles(), role));
     this.pickupDelayMs = options.pickupDelayMs ?? TASK_PICKUP_DELAY_MS;
     this.bootDelayMs = options.bootDelayMs ?? TASK_BOOT_DELAY_MS;
     store.on('broadcast', this.onBroadcast);
@@ -139,12 +157,19 @@ export class TaskDispatcher {
     this.store.broadcast(message);
   };
 
-  /** The role of the character a top-level agent wears. Teammates wear their lead's look,
-   *  but the board is their lead's work, not theirs. */
-  private characterRole(agentId: number): string | undefined {
+  /** The character a top-level agent wears. Teammates wear their lead's look, but they are
+   *  its session's, not a character's own. */
+  private wornCharacter(agentId: number): number | undefined {
     const agent = this.store.get(agentId);
-    if (!agent || agent.leadAgentId !== undefined || agent.palette === undefined) return undefined;
-    return getCharacterProfiles()[agent.palette]?.role;
+    if (!agent || agent.leadAgentId !== undefined) return undefined;
+    return agent.palette;
+  }
+
+  /** The roles of the character a top-level agent wears (the board is a lead's work, not
+   *  its teammates'). */
+  private characterRoles(agentId: number): readonly string[] {
+    const palette = this.wornCharacter(agentId);
+    return palette === undefined ? [] : (getCharacterProfiles()[palette]?.roles ?? []);
   }
 
   private readonly onAgentAdded = (id: number): void => {
@@ -263,7 +288,7 @@ export class TaskDispatcher {
     if (!this.delivery.canDeliver(id)) return;
     const tasks = getTasks();
     if (taskOf(tasks, id)) return;
-    const task = nextTaskFor(tasks, this.roleOf(id));
+    const task = nextTaskFor(tasks, this.rolesOf(id));
     if (!task) return;
     const claimed = changeTasks(this.broadcast, (all) => {
       const target = all.find((t) => t.id === task.id);
@@ -282,9 +307,9 @@ export class TaskDispatcher {
   }
 
   /**
-   * Staff each To do task's role no live agent has: wake a sleeping agent of it, else launch
-   * one (one per role: the next tasks of that role wait for it). Deferred: it runs after the broadcast that
-   * prompted it has reached every listener.
+   * Staff the To do tasks no free agent in the office will take: wake a sleeping agent of
+   * their role, else launch a character of it no agent wears (one task per character).
+   * Deferred: it runs after the broadcast that prompted it has reached every listener.
    */
   private wakeForWaitingTasks(): void {
     if ((!this.delivery.launch && !this.delivery.wake) || this.wakeQueued) return;
@@ -300,22 +325,40 @@ export class TaskDispatcher {
   private wakeNow(): void {
     const { launch, wake, isAsleep } = this.delivery;
     if (!launch && !wake) return;
-    const staffed = new Set<string>();
-    const sleepers = new Map<string, number[]>();
+    const tasks = getTasks();
+    // Agents free to pick up a task (they will, once rested): each covers one task, the ones
+    // with the fewest roles first, so an agent of several roles is kept for what only it takes.
+    const free = [...this.freeFrom.keys()]
+      .filter(
+        (id) =>
+          this.store.has(id) &&
+          this.delivery.canDeliver(id) &&
+          !taskOf(tasks, id) &&
+          this.rolesOf(id).length > 0,
+      )
+      .sort((a, b) => this.rolesOf(a).length - this.rolesOf(b).length);
+    // Sleepers, by the character they wear; and every character a session holds.
+    const sleeperOf = new Map<number, number>();
+    const worn = new Set<number>();
     for (const id of this.store.keys()) {
-      const role = normalizeRole(this.roleOf(id));
-      if (!role) continue;
-      if (this.delivery.canDeliver(id)) staffed.add(role);
-      else if (isAsleep?.(id)) sleepers.set(role, [...(sleepers.get(role) ?? []), id]);
+      const palette = this.characterOf(id);
+      if (palette === undefined) continue;
+      worn.add(palette);
+      if (isAsleep?.(id) && !taskOf(tasks, id)) sleeperOf.set(palette, id);
     }
-    for (const task of getTasks()) {
-      const role = normalizeRole(task.role);
-      if (task.state !== 'todo' || !role || staffed.has(role) || this.heldFromLaunch.has(task.id)) {
+    const todo = tasks
+      .filter((t) => t.state === 'todo' && !this.heldFromLaunch.has(t.id))
+      .sort((a, b) => a.createdAt - b.createdAt);
+    for (const task of todo) {
+      const taker = free.findIndex((id) => roleTakes(this.rolesOf(id), task.role));
+      if (taker >= 0) {
+        free.splice(taker, 1);
         continue;
       }
-      staffed.add(role); // one agent per role; its other tasks wait for it
-      const id = this.wakeOrLaunch(role, taskPrompt(task), sleepers.get(role) ?? []);
-      if (id === null) continue;
+      const role = normalizeRole(task.role);
+      if (!role) continue; // any role's task: never a reason to start an agent
+      const id = this.staff(this.charactersFor(role), task, sleeperOf, worn);
+      if (id === null) continue; // every character of the role at work: the task waits
       changeTasks(this.broadcast, (all) => {
         const target = all.find((t) => t.id === task.id);
         if (!target || target.state !== 'todo') return null;
@@ -330,20 +373,31 @@ export class TaskDispatcher {
     }
   }
 
-  /** A sleeping agent of the role, woken on the task; else a new one. Its id, or null. */
-  private wakeOrLaunch(role: string, prompt: string, sleepers: number[]): number | null {
-    for (const id of sleepers) {
-      if (this.delivery.wake?.(id, prompt)) return id;
+  /**
+   * One of `characters` for a task: the first one asleep, woken on it; else the first no
+   * session holds, launched on it. Its agent's id, or null when every one is at work (or
+   * would not start). What it takes is marked, so the next task of the pass looks further.
+   */
+  private staff(
+    characters: number[],
+    task: Task,
+    sleeperOf: Map<number, number>,
+    worn: Set<number>,
+  ): number | null {
+    const prompt = taskPrompt(task);
+    for (const palette of characters) {
+      const sleeper = sleeperOf.get(palette);
+      if (sleeper === undefined) continue;
+      sleeperOf.delete(palette);
+      if (this.delivery.wake?.(sleeper, prompt)) return sleeper;
     }
-    const palette = this.characterFor(role);
-    if (palette === undefined || !this.delivery.launch) return null;
-    return this.delivery.launch(palette, prompt);
+    if (!this.delivery.launch) return null;
+    for (const palette of characters) {
+      if (worn.has(palette)) continue;
+      worn.add(palette);
+      const id = this.delivery.launch(palette, prompt, task.role ?? '');
+      if (id !== null) return id;
+    }
+    return null;
   }
-}
-
-/** The first character whose role is `role` (a palette), or undefined. */
-function firstCharacterWithRole(role: string): number | undefined {
-  const wanted = normalizeRole(role);
-  const index = getCharacterProfiles().findIndex((p) => normalizeRole(p.role) === wanted);
-  return index < 0 ? undefined : index;
 }

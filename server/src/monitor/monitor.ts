@@ -92,7 +92,7 @@ export class AgentMonitor {
         palette: agent.palette,
         repeat: agent.repeat,
         directoryName: agent.directoryName ?? projectName(agent),
-        role: profile?.role || undefined,
+        role: profile?.roles?.length ? profile.roles.join(', ') : undefined,
         state: this.stateOf(id, agent),
         live: !agent.asleep,
         managed: agent.asleep === true || roots.has(id),

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_CHARACTER_PROFILES } from '../../core/src/defaultCharacterProfiles.js';
 import { AgentStateStore } from '../src/agentStateStore.js';
-import { readConfig, writeConfig } from '../src/configPersistence.js';
+import { writeCharacterProfiles } from '../src/characterProfilesPersistence.js';
 import {
   assignPaletteIfNeeded,
   getPaletteCount,
@@ -124,18 +124,12 @@ describe('paletteAssigner', () => {
       expect(agent.repeat).toBe(1);
     });
 
-    it("leaves other Directories' default characters free when it can", () => {
-      // Every character but 0 and 1 is some Directory's default.
-      const cfg = readConfig();
-      cfg.directories = [
-        { name: 'A', path: '/a', characters: [2, 3] },
-        {
-          name: 'B',
-          path: '/b',
-          characters: Array.from({ length: PALETTE_COUNT - 4 }, (_, i) => i + 4),
-        },
-      ];
-      writeConfig(cfg);
+    it("never takes a Directory's characters for an agent that has none", () => {
+      // Every character but 0 and 1 belongs to a Directory.
+      const cast = DEFAULT_CHARACTER_PROFILES.map((p, i) =>
+        i < 2 ? p : { ...p, directory: i < 4 ? '/a' : '/b' },
+      );
+      expect(writeCharacterProfiles(cast)).toBe(true);
       store.set(100, createTestAgent({ id: 100, palette: 0, repeat: 0 }));
       randomReturns(0.99);
       const agent = createTestAgent({ id: 1 });

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Directory, HooksConsentRequest } from '../../../core/src/messages.js';
 import { handleCastMessage } from '../characters/castMessages.js';
 import { castStore } from '../characters/castStore.js';
+import { handleCharacterNoticeMessage } from '../characters/characterNotices.js';
 import { startOfficeSync } from '../characters/officeSprites.js';
 import { cardOrderOf } from '../components/cardBar.js';
 import { handleMonitorMessage } from '../monitor/monitorStore.js';
@@ -359,6 +360,7 @@ export function useExtensionMessages(
       if (handleTaskMessage(msg)) return;
       if (handleMonitorMessage(msg)) return;
       if (handleSkillMessage(msg)) return;
+      if (handleCharacterNoticeMessage(msg)) return;
 
       if (msg.type === 'providerCapabilities') {
         setProviderCapabilities({

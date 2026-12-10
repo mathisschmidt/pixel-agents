@@ -1,6 +1,8 @@
 import { useEffect, useReducer, useRef } from 'react';
 
+import { directoryOf } from '../../../core/src/characterDirectories.js';
 import { castStore, useCast } from '../characters/castStore.js';
+import { useOfficeCast } from '../characters/launchCheck.js';
 import { characterLabel, newProfile } from '../characters/profiles.js';
 import type { RosterPick } from '../components/LaunchDrawer.js';
 import { LAUNCH_MENUS_CLOSED, launchMenusReducer } from './launchMenus.js';
@@ -34,6 +36,7 @@ export function useRosterLaunch({
   escapeClosesDrawer,
 }: RosterLaunchInputs) {
   const cast = useCast();
+  const office = useOfficeCast();
   const [{ menu, pick }, dispatch] = useReducer(launchMenusReducer, LAUNCH_MENUS_CLOSED);
   // The pick is a profile id; its index is read from the cast as it is now,
   // so a save from another office that renumbers the cast keeps the character.
@@ -100,6 +103,7 @@ export function useRosterLaunch({
         ? ({
             palette,
             heading: `Launch ${characterLabel(cast.profiles[palette], palette)} in`,
+            home: directoryOf(cast.profiles[palette]),
           } satisfies RosterPick)
         : undefined,
     /** The launch button (and desktop's hover over it): open the plain
@@ -115,6 +119,13 @@ export function useRosterLaunch({
       // Nowhere to launch: the pick can only mean editing it.
       if (!canLaunch) {
         edit(index);
+        return;
+      }
+      // At work already (one character, one session): the press goes to its agent.
+      const agentId = office.worn.get(index);
+      if (agentId !== undefined) {
+        closeRoster();
+        office.openAgent(agentId);
         return;
       }
       // The launch it leads to moves it to the front of every office's

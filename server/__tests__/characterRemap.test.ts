@@ -200,12 +200,17 @@ describe('saving a list that moves characters', () => {
     }
   });
 
-  it('a save that moves nothing sends no looks and leaves the shared files alone', () => {
+  it('a save that moves nothing sends no looks and renumbers nothing', () => {
     agent(1, 2);
+    const cfg = readConfig();
+    cfg.recentCharacters = [2, 0];
+    writeConfig(cfg);
     const shared = vi.fn();
     const [answer] = save([ch('a'), { ...ch('b'), hair: 'bob' }, ch('c')], shared);
     expect(answer).not.toHaveProperty('agentLooks');
-    expect(shared).not.toHaveBeenCalled();
+    expect(readConfig().recentCharacters).toEqual([2, 0]);
+    // the Directories go out again all the same: their characters come from the profiles
+    expect(shared).toHaveBeenCalledTimes(1);
   });
 
   it("another process's rewrite renumbers this process's agents only", async () => {

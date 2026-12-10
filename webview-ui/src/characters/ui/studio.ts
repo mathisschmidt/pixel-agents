@@ -34,6 +34,9 @@ export interface EditorState {
   front: boolean;
 }
 
+/** The view's tabs: what the character is (its Characteristics), then each wardrobe tab. */
+export type StudioTab = TabKey | 'traits';
+
 /** Phone views: the wardrobe, the export sheet alone, or the tile editor alone. */
 export type PhoneMode = 'wardrobe' | 'sheet' | 'tile';
 
@@ -47,8 +50,8 @@ export interface Studio {
   phone: boolean;
   phoneMode: PhoneMode;
   setPhoneMode: (mode: PhoneMode) => void;
-  tab: TabKey;
-  setTab: (tab: TabKey) => void;
+  tab: StudioTab;
+  setTab: (tab: StudioTab) => void;
   /** The colour key whose picker is open (one at a time). */
   pickerOpen: ColorKey | null;
   setPickerOpen: (key: ColorKey | null) => void;

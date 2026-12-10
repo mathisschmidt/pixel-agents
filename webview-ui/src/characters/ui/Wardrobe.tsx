@@ -1,12 +1,15 @@
 /**
- * The wardrobe: a tab per slot, each with its part options (drawn on the character) and
+ * The wardrobe: the Characteristics tab (what the character is: name, roles, Directory,
+ * skills), then a tab per slot, each with its part options (drawn on the character) and
  * colour panels. The pixel editor takes the pane's place while it is open.
  */
 
 import { useDeferredValue, useLayoutEffect, useRef } from 'react';
 
 import type { CharacterProfile } from '../../../../core/src/characterProfiles.js';
+import { cleanRoles } from '../../../../core/src/tasks.js';
 import { offeredParts } from '../items.js';
+import { directoryLabel, useOfficeCast } from '../launchCheck.js';
 import { setPart, setUnderwear, tabSummary } from '../profiles.js';
 import {
   ACCESSORIES,
@@ -15,9 +18,11 @@ import {
   eyeShape,
   layerOf,
   type SlotKey,
+  type TabKey,
   TABS,
   underOf,
 } from '../slots.js';
+import { CharacteristicsPanel } from './Characteristics.js';
 import { ColorPanel } from './ColorPanel.js';
 import type { SpriteView } from './pixelCanvas.js';
 import { PixelEditor } from './PixelEditor.js';
@@ -155,7 +160,13 @@ function Accessories() {
 }
 
 function SlotPanel() {
-  const { profile, tab, phone, renderer } = useStudio();
+  const { tab } = useStudio();
+  if (tab === 'traits') return <CharacteristicsPanel />;
+  return <WardrobePanel tab={tab} />;
+}
+
+function WardrobePanel({ tab }: { tab: TabKey }) {
+  const { profile, phone, renderer } = useStudio();
   const def = TABS.find((t) => t.key === tab)!;
   const under = underOf(tab);
   let options: React.ReactNode = null;
@@ -239,8 +250,19 @@ function Tabs() {
     if (r.left < t.left + pad) el.scrollLeft += r.left - t.left - pad;
     else if (r.right > t.right - pad) el.scrollLeft += r.right - t.right + pad;
   }, [tab, phone]);
+  const { directories } = useOfficeCast();
   return (
     <div className="chv-tabs" role="tablist" ref={list}>
+      <button
+        type="button"
+        role="tab"
+        className="chv-tab-traits"
+        aria-selected={tab === 'traits'}
+        onClick={() => setTab('traits')}
+      >
+        <b>Characteristics</b>
+        <span>{traitsSummary(profile, directories)}</span>
+      </button>
       {TABS.map((t) => (
         <button
           key={t.key}
@@ -255,6 +277,16 @@ function Tabs() {
       ))}
     </div>
   );
+}
+
+/** The line under the Characteristics tab: its roles, else its Directory. */
+function traitsSummary(
+  profile: CharacterProfile,
+  directories: readonly { name: string; path: string }[],
+): string {
+  const roles = cleanRoles(profile.roles);
+  if (roles.length > 0) return roles.join(', ');
+  return directoryLabel(profile, directories);
 }
 
 export function Wardrobe() {

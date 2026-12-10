@@ -8,6 +8,10 @@ import type { AgentStateStore } from './agentStateStore.js';
 import type { LoadedAssets, LoadedCharacterSprites, LoadedPetSprites } from './assetLoader.js';
 import { cardOrderMessage, saveCardOrder } from './cardOrder.js';
 import {
+  charactersMadeGlobalMessage,
+  dismissCharactersMadeGlobal,
+} from './characterDirectories.js';
+import {
   characterProfilesLoadedMessage,
   handleCharacterProfilesClientMessage,
   refusedSaveAnswer,
@@ -132,7 +136,7 @@ const conversationProvider = hookProviders.find(
  * ptyManager means VS Code embedded mode, whose adapter contributes its
  * workspace folders instead and must not have this server's cwd added to them.
  */
-function hostDirectoriesFor(ctx: ClientMessageContext): HostDirectoryEntry[] {
+function hostDirectoriesFor(ctx: Pick<ClientMessageContext, 'ptyManager'>): HostDirectoryEntry[] {
   return ctx.ptyManager ? [hostDirectory()] : [];
 }
 
@@ -143,18 +147,27 @@ function hostDirectoriesFor(ctx: ClientMessageContext): HostDirectoryEntry[] {
  * in the start directory keeps its name (and its Area mapping) either way, and
  * a hidden start directory becomes something the suggestions can offer.
  */
-function shownHostDirectoriesFor(ctx: ClientMessageContext): HostDirectoryEntry[] {
+function shownHostDirectoriesFor(
+  ctx: Pick<ClientMessageContext, 'store' | 'ptyManager'>,
+): HostDirectoryEntry[] {
   return ctx.store.getAdapter()?.getSetting(KEY_SHOW_HOST_DIRECTORIES, false)
     ? hostDirectoriesFor(ctx)
     : [];
 }
 
-/** The drawer's Directories as this client is sent them (shown host entries + the user's). */
-function directoriesMessage(ctx: ClientMessageContext) {
+/** The drawer's Directories as this client is sent them (shown host entries + the user's,
+ *  each with its own characters). */
+export function directoriesMessage(ctx: Pick<ClientMessageContext, 'store' | 'ptyManager'>) {
   return {
     type: 'directoriesLoaded',
     directories: listDirectories(shownHostDirectoriesFor(ctx)),
   } as const;
+}
+
+/** A refused launch's answer to the office that asked (launchRefused). */
+function launchRefusedReply(send: WsSend, directoryPath: string | undefined) {
+  return (reason: string) =>
+    send({ type: 'launchRefused', reason, ...(directoryPath ? { directoryPath } : {}) });
 }
 
 /**
@@ -195,12 +208,16 @@ export function handleClientMessage(
       // drawer row and carries its Directory's path; no directoryPath falls
       // back to the server cwd (launchStandaloneAgent's own default).
       const picked = rosterPick(msg.palette, getPaletteCount());
+      const directoryPath = typeof msg.directoryPath === 'string' ? msg.directoryPath : undefined;
+      // One character, one session: with nobody free to wear, the office is told why.
+      const refused = launchRefusedReply(send, directoryPath);
       const launched = launchStandaloneAgent(
         { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider },
         {
-          directoryPath: msg.directoryPath as string | undefined,
+          directoryPath,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
           palette: picked,
+          onRefused: refused,
         },
       );
       // A roster pick moves to the front of every office's roster, once an
@@ -224,6 +241,11 @@ export function handleClientMessage(
       handleQuickTaskClientMessage(msg, (message) => store.broadcast(message));
       break;
 
+    case 'dismissCharactersMadeGlobal':
+      dismissCharactersMadeGlobal();
+      store.broadcast({ type: 'charactersMadeGlobal', characterIds: [] });
+      break;
+
     case 'saveSkill':
     case 'removeSkill':
     case 'setCharacterSkills':
@@ -239,6 +261,10 @@ export function handleClientMessage(
           directoryPath: msg.directoryPath as string | undefined,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
           brief: taskWriterBrief(ctx.packageRoot),
+          onRefused: launchRefusedReply(
+            send,
+            typeof msg.directoryPath === 'string' ? msg.directoryPath : undefined,
+          ),
         },
       );
       break;
@@ -307,6 +333,7 @@ export function handleClientMessage(
           directoryPath: resume.directoryPath,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
           palette: resume.look?.palette,
+          onRefused: launchRefusedReply(send, resume.directoryPath),
           resume: {
             sessionId: resume.sessionId,
             transcript: resume.transcript,
@@ -682,6 +709,11 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   send({ ...tasksLoadedMessage() });
   send({ ...quickTasksLoadedMessage() });
   send({ ...skillsLoadedMessage() });
+  // Characters the move to one Directory per character made global: a warning to check them.
+  if (ctx.privileged === true) {
+    const madeGlobal = charactersMadeGlobalMessage();
+    if (madeGlobal.characterIds.length > 0) send({ ...madeGlobal });
+  }
   if (cache) {
     send({ type: 'characterSpritesLoaded', characters: cache.characters.characters });
     if (cache.pets) {

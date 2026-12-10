@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CHAR_FRAME_W } from '../../../core/src/assets/constants.js';
 import { useCast } from '../characters/castStore.js';
+import { useOfficeCast } from '../characters/launchCheck.js';
 import { characterLabel, newProfile } from '../characters/profiles.js';
 import { isOpaque, SHEET_W } from '../characters/sheet.js';
 import {
@@ -28,9 +29,10 @@ interface DirectoryCharacterStripProps {
 }
 
 /**
- * A Directory's default characters as 1x mug shots side by side in its
- * launch-drawer row, the highest priority first (or a random few, in random
- * order), plus a dark silhouette with "..." when there are more than fit.
+ * A Directory's own characters (those attached to it) as 1x mug shots side by
+ * side in its launch-drawer row, in the cast's order (or a random few, in random
+ * order), plus a dark silhouette with "..." when there are more than fit. One at
+ * work is dimmed, and pressing it goes to its agent.
  * Each mug shot is its own button: pressing it launches as that character.
  * Pressing the silhouette shows every default instead, DIRECTORY_STRIP_PER_LINE
  * to a line, until the drawer closes. The gaps are the row's to handle (a
@@ -41,6 +43,7 @@ export function DirectoryCharacterStrip({ directory, onPick }: DirectoryCharacte
   const [expanded, setExpanded] = useState(false);
   // Subscribed so a character added or deleted re-renders (and re-reads the count).
   const cast = useCast();
+  const { worn } = useOfficeCast();
   const paletteCount = getLoadedCharacterCount();
   // Random order reshuffles each time the row mounts (each drawer opening),
   // not on every render.
@@ -67,6 +70,8 @@ export function DirectoryCharacterStrip({ directory, onPick }: DirectoryCharacte
     >
       {tiles.map((palette) => {
         const label = characterLabel(cast.profiles[palette], palette);
+        // At work already: a press goes to its agent (one character, one session).
+        const atWork = worn.has(palette);
         return (
           <button
             key={palette}
@@ -76,9 +81,13 @@ export function DirectoryCharacterStrip({ directory, onPick }: DirectoryCharacte
               e.stopPropagation();
               onPick(palette);
             }}
-            aria-label={`Launch as ${label} in ${directory.name}`}
-            title={`Launch as ${label}`}
-            className="flex p-0 bg-transparent border-none rounded-none cursor-pointer hover:-translate-y-1 focus-visible:-translate-y-1"
+            aria-label={
+              atWork ? `Go to ${label} (at work)` : `Launch as ${label} in ${directory.name}`
+            }
+            title={atWork ? `${label} is at work: go to it` : `Launch as ${label}`}
+            className={`flex p-0 bg-transparent border-none rounded-none cursor-pointer hover:-translate-y-1 focus-visible:-translate-y-1 ${
+              atWork ? 'opacity-40' : ''
+            }`}
           >
             <CharacterMugShot palette={palette} repeat={0} zoom={1} />
           </button>

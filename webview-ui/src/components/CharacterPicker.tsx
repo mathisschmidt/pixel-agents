@@ -1,9 +1,11 @@
 import type { RefObject, WheelEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
+import { directoryOf } from '../../../core/src/characterDirectories.js';
 import type { CharacterProfile } from '../../../core/src/characterProfiles.js';
 import { MAX_CHARACTER_PROFILES } from '../../../core/src/characterProfiles.js';
 import { useCast } from '../characters/castStore.js';
+import { useOfficeCast } from '../characters/launchCheck.js';
 import { characterLabel } from '../characters/profiles.js';
 import { rosterOrder } from '../characters/recent.js';
 import type { CharacterRenderer } from '../characters/renderer.js';
@@ -275,6 +277,9 @@ interface CharacterCardProps {
 function CharacterCard({ index, profile, renderer, dpr, onPick, onEdit }: CharacterCardProps) {
   const longPress = useLongPress(() => onEdit(index));
   const label = characterLabel(profile, index);
+  // One character, one session: a character at work is pressed to go to its agent.
+  const atWork = useOfficeCast().worn.has(index);
+  const home = directoryOf(profile);
   // A mouse over the card walks the character in place. Mouse only: a tap's
   // emulated hover would leave it walking until the next tap elsewhere.
   const [hovered, setHovered] = useState(false);
@@ -289,14 +294,29 @@ function CharacterCard({ index, profile, renderer, dpr, onPick, onEdit }: Charac
           iOS text selection or the image callout on the canvas. */}
       <button
         type="button"
-        aria-label={`Launch as ${label}`}
+        aria-label={atWork ? `Go to ${label} (at work)` : `Launch as ${label}`}
+        title={
+          atWork
+            ? `${label} is at work: go to it`
+            : home
+              ? `${label} works in ${home}`
+              : `${label} (global: any Directory)`
+        }
+        data-at-work={atWork || undefined}
         {...longPress.handlers}
         onClick={() => {
           if (!longPress.consumeClick()) onPick(index);
         }}
         onContextMenu={(e) => e.preventDefault()}
-        className="w-56 flex flex-col items-center justify-end gap-2 py-4 px-2 bg-bg-thumb border-2 border-transparent rounded-none cursor-pointer hover:border-border active:border-accent-bright select-none [-webkit-touch-callout:none]"
+        className={`relative w-56 flex flex-col items-center justify-end gap-2 py-4 px-2 bg-bg-thumb border-2 border-transparent rounded-none cursor-pointer hover:border-border active:border-accent-bright select-none [-webkit-touch-callout:none] ${
+          atWork ? 'opacity-50' : ''
+        }`}
       >
+        {atWork && (
+          <span className="absolute top-2 left-2 px-2 bg-bg text-2xs leading-none text-text-muted">
+            at work
+          </span>
+        )}
         <SpriteCanvas
           sheet={renderer?.sheet(profile) ?? null}
           view={{ kind: 'frame', facing: 'down', frame }}

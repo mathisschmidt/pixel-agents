@@ -87,8 +87,13 @@ describe('pickRandomPalette', () => {
     expect(pickRandomPalette(4, wearing(3), () => 0.99, reserved)).toBe(0);
   });
 
-  it("takes a reserved one when every free character is some Directory's", () => {
-    expect(pickRandomPalette(4, wearing(0, 3), () => 0.99, new Set([1, 2]))).toBe(2);
+  it('never takes a character attached to a Directory while a global one exists: it repeats one', () => {
+    expect(pickRandomPalette(4, wearing(0, 3), () => 0.99, new Set([1, 2]))).toBe(3);
+    expect(pickRandomPalette(4, wearing(0, 3), () => 0, new Set([1, 2]))).toBe(0);
+  });
+
+  it('takes an attached one only when every character is attached', () => {
+    expect(pickRandomPalette(3, wearing(0), () => 0, new Set([0, 1, 2]))).toBe(1);
   });
 
   it('repeats only when the whole cast is in the office', () => {

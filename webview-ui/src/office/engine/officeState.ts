@@ -106,6 +106,35 @@ export class OfficeState {
     this.selectionListeners.add(listener);
     return () => this.selectionListeners.delete(listener);
   }
+  /** Who wears which character, announced to React (the roster marks the ones at work). */
+  private readonly agentListeners = new Set<() => void>();
+  private agentsVersion = 0;
+  /** Observe the agents coming, going, changing look or falling asleep. Returns the unsubscribe. */
+  subscribeAgents(listener: () => void): () => void {
+    this.agentListeners.add(listener);
+    return () => this.agentListeners.delete(listener);
+  }
+  /** A number that changes whenever subscribeAgents' listeners are told. */
+  getAgentsVersion(): number {
+    return this.agentsVersion;
+  }
+  private notifyAgents(): void {
+    this.agentsVersion++;
+    for (const listener of this.agentListeners) listener();
+  }
+  /**
+   * The characters agents in the office wear, each with its agent: one session each (core
+   * characterDirectories.ts). Sub-agents and teammates wear their lead's and hold none; a
+   * departing character holds none either.
+   */
+  wornCharacters(): Map<number, number> {
+    const worn = new Map<number, number>();
+    for (const ch of this.characters.values()) {
+      if (ch.isSubagent || ch.leadAgentId !== undefined || ch.matrixEffect === 'despawn') continue;
+      if (!worn.has(ch.palette)) worn.set(ch.palette, ch.id);
+    }
+    return worn;
+  }
   cameraFollowId: number | null = null;
   /** The agent whose terminal is open (its character waits for the user), or null. */
   private attendedAgentId: number | null = null;
@@ -525,6 +554,7 @@ export class OfficeState {
       startMatrixEffect(ch, 'spawn');
     }
     this.characters.set(id, ch);
+    this.notifyAgents();
   }
 
   // ── Greeter ───────────────────────────────────────────────────
@@ -623,6 +653,7 @@ export class OfficeState {
     // Start despawn animation instead of immediate delete
     startMatrixEffect(ch, 'despawn');
     ch.bubbleType = null;
+    this.notifyAgents();
   }
 
   /** Stop selecting and following a character that is leaving. */
@@ -644,9 +675,10 @@ export class OfficeState {
   syncAgent(agentId: number, palette?: number, repeat?: number, seatId?: string): void {
     const ch = this.characters.get(agentId);
     if (!ch) return;
-    if (palette !== undefined) {
+    if (palette !== undefined && (ch.palette !== palette || ch.repeat !== (repeat ?? 0))) {
       ch.palette = palette;
       ch.repeat = repeat ?? 0;
+      this.notifyAgents();
     }
     if (seatId !== undefined && seatId !== ch.seatId) {
       const seat = this.seats.get(seatId);
@@ -662,6 +694,7 @@ export class OfficeState {
         ch.repeat = repeat;
       }
     }
+    this.notifyAgents();
   }
 
   /** Reassign an agent from their current seat to a new seat */
@@ -926,6 +959,7 @@ export class OfficeState {
       ch.bubbleType = null;
     }
     this.rebuildFurnitureInstances();
+    this.notifyAgents();
   }
 
   /** The agent whose terminal is open (null: none): its character stops and faces the

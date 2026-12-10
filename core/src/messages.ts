@@ -56,6 +56,8 @@ export type ServerMessage =
   | SkillsLoaded
   | QuickTasksLoaded
   | ServerStopping
+  | CharactersMadeGlobal
+  | LaunchRefused
   | TerminalAvailability
   | TerminalSessionOpened
   | TerminalSessionClosed
@@ -107,6 +109,7 @@ export type ClientMessage =
   | SetCharacterSkills
   | SaveQuickTask
   | RemoveQuickTask
+  | DismissCharactersMadeGlobal
   | RequestDiagnostics;
 
 export interface ProviderCapabilities {
@@ -280,7 +283,9 @@ export interface CharacterProfilesLoaded {
 export interface CharacterProfile {
   id?: string;
   name?: string;
+  roles?: string[];
   role?: string;
+  directory?: string;
   body: string;
   eyeShape?: string;
   eyeRows?: string;
@@ -634,6 +639,17 @@ export interface ServerStopping {
   sessions: number;
 }
 
+export interface CharactersMadeGlobal {
+  type: 'charactersMadeGlobal';
+  characterIds: string[];
+}
+
+export interface LaunchRefused {
+  type: 'launchRefused';
+  reason: string;
+  directoryPath?: string;
+}
+
 export interface TerminalAvailability {
   type: 'terminalAvailability';
   available: boolean;
@@ -806,7 +822,6 @@ export interface SaveDirectory {
   name: string;
   path: string;
   previousPath?: string;
-  characters?: number[];
   characterOrder?: DirectoryCharacterOrder;
 }
 
@@ -907,6 +922,10 @@ export interface SaveQuickTask {
 export interface RemoveQuickTask {
   type: 'removeQuickTask';
   id: string;
+}
+
+export interface DismissCharactersMadeGlobal {
+  type: 'dismissCharactersMadeGlobal';
 }
 
 export interface RequestDiagnostics {

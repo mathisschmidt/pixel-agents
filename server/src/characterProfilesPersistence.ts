@@ -62,6 +62,25 @@ function saveCharacterProfiles(
 }
 
 /**
+ * Write a list this server changed itself (no client sent it: the one-time move of
+ * Directory defaults onto the characters). Same ids and order as the cached list, so nothing
+ * moves. False when the list doesn't validate or the write failed (the cache is untouched).
+ */
+export function writeCharacterProfiles(value: CharacterProfile[]): boolean {
+  const profiles = parseCharacterProfiles(value);
+  if (!profiles) return false;
+  try {
+    const filePath = characterProfilesFile.path();
+    writeJsonAtomic(filePath, profiles);
+    characterProfilesFile.set(profiles, filePath);
+    return true;
+  } catch (err) {
+    console.error('[Pixel Agents] Failed to write character profiles:', err);
+    return false;
+  }
+}
+
+/**
  * The list as the protocol message, built only here so every path sends the same shape: the
  * list on disk, without a saveId for the initial load or an external change, with one to
  * answer a save that was refused (here, or by a host's read-only gate); or a saved list,
@@ -104,7 +123,8 @@ export interface CharacterProfilesMessageDeps {
   reply: (message: ProfilesMessage) => void;
   /** This process's agents, renumbered when a save moves characters. */
   store: AgentStateStore;
-  /** The Directories' defaults or the roster's recency were renumbered: re-send them. */
+  /** A save landed: re-send the Directories (their characters are derived from the
+   *  profiles) and the roster's recency (renumbered when characters moved). */
   sharedRefsChanged: () => void;
 }
 
@@ -132,9 +152,11 @@ export function handleCharacterProfilesClientMessage(
   }
   const saveId = saveIdOf(msg);
   const looks = saved.remap ? remapAgentLooks(deps.store, saved.remap) : [];
-  const sharedChanged = saved.remap ? remapSharedCharacterRefs(saved.remap) : false;
+  if (saved.remap) remapSharedCharacterRefs(saved.remap);
   deps.broadcast(characterProfilesLoadedMessage(saveId, saved.profiles, saved.items, looks));
-  if (sharedChanged) deps.sharedRefsChanged();
+  // Re-sent after every save: a Directory's characters are the profiles attached to it, so
+  // any save may change them (and a renumbering moves the roster's recency).
+  deps.sharedRefsChanged();
 }
 
 /**
@@ -147,6 +169,8 @@ export function handleCharacterProfilesClientMessage(
 export function watchCharacterProfiles(
   broadcast: (message: ProfilesMessage) => void,
   store: AgentStateStore,
+  /** The list changed: the Directories' own characters may have too. */
+  onProfilesChanged?: () => void,
 ): JsonFileWatcher {
   const filePath = characterProfilesFile.path();
   const profilesWatcher = watchJsonFile(filePath, 'character profiles', (value) => {
@@ -163,6 +187,7 @@ export function watchCharacterProfiles(
     characterProfilesFile.set(profiles, filePath);
     const looks = remap ? remapAgentLooks(store, remap) : [];
     broadcast(characterProfilesLoadedMessage(undefined, profiles, undefined, looks));
+    onProfilesChanged?.();
   });
   const itemsPath = wardrobeItemsFile.path();
   const itemsWatcher = watchJsonFile(itemsPath, 'wardrobe items', (value) => {

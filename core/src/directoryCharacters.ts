@@ -1,10 +1,13 @@
 /**
- * A Directory's default characters: who agents launched into it wear when no
- * character was picked from the roster.
+ * A Directory's own characters: those attached to it (their profile's
+ * `directory`, characterDirectories.ts), who agents launched into it wear when no
+ * character was picked. Directories listed them as "default characters" before
+ * characters had a Directory; parseDirectoryCharacters still reads that list, for
+ * the one-time move (server/src/characterDirectories.ts).
  *
- * Pure (no DOM, no Node): the server validates and applies them, the webview
- * shows them. Characters are palette indices — profile N is palette N, then any
- * external char_N.png — like every other character reference on the wire.
+ * Pure (no DOM, no Node). Characters are palette indices — profile N is palette
+ * N, then any external char_N.png — like every other character reference on the
+ * wire.
  */
 
 import type { DirectoryCharacterOrder } from './messages.js';

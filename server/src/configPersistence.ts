@@ -59,7 +59,9 @@ export type HooksConsentState = 'granted' | 'declined';
 export interface UserDirectory {
   name: string;
   path: string;
-  /** Default characters (palette indices), highest priority first. Absent = none. */
+  /** Default characters (palette indices), as Directories listed them before characters
+   *  had a Directory. Read only to attach them once (characterDirectories.ts), then dropped:
+   *  a Directory's characters are the profiles attached to it. */
   characters?: number[];
   /** Absent = 'priority'. */
   characterOrder?: DirectoryCharacterOrder;
@@ -84,6 +86,10 @@ export interface PixelAgentsConfig {
    *  Machine-wide like the profiles themselves, so every office's roster
    *  agrees. See recentCharacters.ts. */
   recentCharacters: number[];
+  /** Characters the move to one Directory per character made global, by permanent id: each
+   *  was a default of several Directories. Shown as a warning until an office dismisses it
+   *  (characterDirectories.ts). */
+  charactersMadeGlobal: string[];
 }
 
 const DEFAULT_ADAPTER_SETTINGS: AdapterSettings = {
@@ -172,21 +178,20 @@ export function parseUserDirectories(raw: unknown): UserDirectory[] {
 }
 
 /**
- * `entry` with the default characters in `raw` (a loose object), stored only
- * when there is something to store: no defaults, no fields; the default order,
- * no `characterOrder`.
+ * `entry` with the pick order and the legacy default characters in `raw` (a loose object),
+ * each stored only when there is something to store: no defaults, no field; the default
+ * order, no `characterOrder`.
  */
 export function withDirectoryCharacters(
   entry: UserDirectory,
   raw: { characters?: unknown; characterOrder?: unknown },
 ): UserDirectory {
   const characters = parseDirectoryCharacters(raw.characters);
-  if (characters.length === 0) return { name: entry.name, path: entry.path };
   const order = parseCharacterOrder(raw.characterOrder);
   return {
     name: entry.name,
     path: entry.path,
-    characters,
+    ...(characters.length > 0 ? { characters } : {}),
     ...(order === 'random' ? { characterOrder: order } : {}),
   };
 }
@@ -242,6 +247,7 @@ function emptyConfig(): PixelAgentsConfig {
     hooksEnabled: {},
     directories: [],
     recentCharacters: [],
+    charactersMadeGlobal: [],
   };
 }
 
@@ -264,6 +270,13 @@ export function readConfig(): PixelAgentsConfig {
       directories: parseUserDirectories(parsed.directories),
       recentCharacters: Array.isArray(parsed.recentCharacters)
         ? parsed.recentCharacters.filter((v): v is number => Number.isInteger(v) && v >= 0)
+        : [],
+      charactersMadeGlobal: Array.isArray(parsed.charactersMadeGlobal)
+        ? [
+            ...new Set(
+              parsed.charactersMadeGlobal.filter((v): v is string => typeof v === 'string'),
+            ),
+          ]
         : [],
     };
   } catch (err) {

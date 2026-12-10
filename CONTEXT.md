@@ -59,7 +59,7 @@ Start a new agent from the office.
 _Avoid_: spawn (that's the character-level visual event), create
 
 **Directory**:
-A named filesystem location agents can be launched into. Directories come from two sources: defined by the user in the office, or contributed by the host — VS Code contributes its workspace folders, standalone contributes the directory the server was started from. Host-contributed directories cannot be edited in the office.
+A named filesystem location agents can be launched into. Directories come from two sources: defined by the user in the office, or contributed by the host — VS Code contributes its workspace folders, standalone contributes the directory the server was started from. Host-contributed directories cannot be edited in the office. A Directory's characters are the ones attached to it.
 _Avoid_: folder, workspace folder (that's the VS Code-contributed source, not the concept), project
 
 **Adopt**:
@@ -96,8 +96,16 @@ The furniture that holds the office's tasks (Wall tab of the layout editor). Pre
 _Avoid_: kanban (fine in prose, not in code), todo list, backlog
 
 **Role**:
-What a character is for, in a few words the user writes on it in the Characters view ("frontend", "reviewer"). An agent wearing a character has its role. Only agents with a role work the board; an agent without one never gets a task.
+What a character is for, in a few words the user writes on it in the Characters view's Characteristics tab ("frontend", "reviewer"). A character can have several; an agent wearing it takes the tasks of any of them. Only agents with a role work the board; an agent without one never gets a task.
 _Avoid_: skill, job, specialty
+
+**Global / Attached**:
+Which Directory a character works in. A global character is usable in every Directory; an attached one belongs to exactly one Directory and is offered and launched only there. The character is the whole identity (look, name, roles, skills), so attaching it moves all of it.
+_Avoid_: project (that is a Directory), default character (the old per-Directory list it replaced), shared character
+
+**One character, one session**:
+A character runs at most one agent at a time. A launch, or a task, wears a free character; with none free, nothing is launched and the task waits. Never a second copy of a character in other clothes for a launch the office makes (only agents it can't refuse, adopted ones, may repeat a look).
+_Avoid_: instance, clone
 
 **Task**:
 A piece of work on the task board: a title, details, and the role it needs (or any role). Never assigned to an agent by the user: the board hands it out.

@@ -361,6 +361,28 @@ export class CastStore {
     this.send();
   }
 
+  /**
+   * Change the saved cast at once and send it, outside the Characters view's Save (a
+   * Directory's characters set in its modal). `change` gets each profile and returns it, or
+   * a changed copy. A draft open meanwhile changes alike, and stays clean if it was. False
+   * when nothing changed.
+   */
+  changeSaved(change: (profile: CharacterProfile) => CharacterProfile): boolean {
+    const profiles = this.saved.profiles.map(change);
+    if (profiles.every((p, i) => p === this.saved.profiles[i])) return false;
+    const saved = { ...this.saved, profiles };
+    if (this.draft && this.state.dirty) {
+      this.set({ saved, draft: { ...this.draft, profiles: this.draft.profiles.map(change) } });
+    } else if (this.draft) {
+      this.base = saved;
+      this.set({ saved, draft: saved });
+    } else {
+      this.set({ saved });
+    }
+    this.send();
+    return true;
+  }
+
   /** Drop the draft and its history: the saved list stands. */
   discard(): void {
     if (!this.draft) return;

@@ -1,16 +1,16 @@
 /**
- * The roster: every character, the one being edited highlighted. Desktop: a pane of
- * cards with the actions under them. Phones: a dock pinned to the bottom with small
- * cards, New, Edit/Done and a More sheet.
+ * The roster: every character as its picture and its name, the one being edited
+ * highlighted. What a character is (name, roles, Directory, skills) is edited in the
+ * Characteristics tab, not here. Desktop: a pane of cards with the actions under them.
+ * Phones: a dock pinned to the bottom with small cards, New, Edit/Done and a More sheet.
  */
 
 import { useEffect, useRef, useState } from 'react';
 
-import type { CharacterProfile } from '../../../../core/src/characterProfiles.js';
-import { MAX_ROLE_LENGTH } from '../../../../core/src/tasks.js';
+import { directoryOf } from '../../../../core/src/characterDirectories.js';
 import { PixelIcon } from '../../components/ui/PixelIcon.js';
-import { openSkillsPanel, useSkillLibrary } from '../../skills/skillStore.js';
 import { castStore } from '../castStore.js';
+import { directoryLabel, useOfficeCast } from '../launchCheck.js';
 import { ArmedButton } from './ArmedButton.js';
 import { type CastActions, useCastActions } from './castActions.js';
 import type { SpriteView } from './pixelCanvas.js';
@@ -19,12 +19,6 @@ import { useStudio } from './studio.js';
 import { ViewButton } from './ViewButton.js';
 
 const FRONT: SpriteView = { kind: 'frame', facing: 'down', frame: 0 };
-
-/** A character's role, as typed: an empty one is no role (the field is left out). */
-function setRole(draft: CharacterProfile, role: string): void {
-  if (role) draft.role = role;
-  else delete draft.role;
-}
 
 /** The roster's actions on the cast, as both rosters list them. */
 const ROSTER_ACTIONS: { label: string; title?: string; run: (a: CastActions) => void }[] = [
@@ -72,78 +66,31 @@ export function HistoryButtons() {
   );
 }
 
-/** A character's skills: how many, and the Skills panel on it. */
-function SkillsButton({ characterId }: { characterId: string | undefined }) {
-  const { characterSkills } = useSkillLibrary();
-  if (!characterId) return null;
-  const count = characterSkills[characterId]?.length ?? 0;
-  return (
-    <button
-      type="button"
-      className="chv-card-skills"
-      title="What its agents know how to do: skills from the library, given when they start or wake"
-      onClick={() => openSkillsPanel(characterId)}
-    >
-      {count === 0 ? 'Skills…' : `Skills · ${count}`}
-    </button>
-  );
-}
-
 export function RosterPane() {
-  const { renderer, cast, dpr } = useStudio();
+  const { renderer, cast, dpr, setTab } = useStudio();
+  const { directories } = useOfficeCast();
   const actions = useCastActions();
   return (
     <section className="chv-box chv-roster" aria-label="Roster">
       <h2>Roster</h2>
       <div className="chv-rail">
         {cast.profiles.map((p, i) => (
-          <div key={i} className="chv-card" aria-current={i === cast.current}>
-            <button
-              type="button"
-              className="chv-card-pick"
-              aria-label={`Edit ${p.name || `character ${i}`}`}
-              onClick={() => castStore.select(i)}
-            >
-              <SpriteCanvas sheet={renderer.sheet(p)} view={FRONT} scale={2} dpr={dpr} />
-              <span className="chv-card-file">char_{i}</span>
-            </button>
-            <input
-              value={p.name ?? ''}
-              placeholder="Name"
-              aria-label={`Name for char_${i}`}
-              onChange={(e) => {
-                const name = e.target.value;
-                castStore.updateAt(i, (draft) => {
-                  draft.name = name;
-                });
-              }}
-            />
-            <input
-              className="chv-card-role"
-              value={p.role ?? ''}
-              placeholder="+ Role"
-              maxLength={MAX_ROLE_LENGTH}
-              title="What this character does. An agent wearing it takes the task board's tasks for this role."
-              aria-label={`Role for char_${i}`}
-              onChange={(e) => {
-                const role = e.target.value;
-                castStore.updateAt(i, (draft) => {
-                  setRole(draft, role);
-                });
-              }}
-            />
-            <SkillsButton characterId={p.id} />
-            {cast.profiles.length > 1 && (
-              <button
-                type="button"
-                className="chv-card-x"
-                aria-label={`Remove char_${i}`}
-                onClick={() => actions.remove(i)}
-              >
-                <PixelIcon name="close" scale={1} />
-              </button>
+          <button
+            key={i}
+            type="button"
+            className="chv-card chv-card-pick"
+            aria-current={i === cast.current}
+            aria-label={`Edit ${p.name || `char_${i}`}`}
+            title={`${p.name || `char_${i}`} · ${directoryLabel(p, directories)}`}
+            onClick={() => castStore.select(i)}
+            onDoubleClick={() => setTab('traits')}
+          >
+            <SpriteCanvas sheet={renderer.sheet(p)} view={FRONT} scale={2} dpr={dpr} />
+            <span className="chv-card-name">{p.name || `char_${i}`}</span>
+            {directoryOf(p) !== undefined && (
+              <span className="chv-card-dir">{directoryLabel(p, directories)}</span>
             )}
-          </div>
+          </button>
         ))}
         <button type="button" className="chv-card chv-card-add" onClick={actions.add}>
           + New character
@@ -167,9 +114,10 @@ export function RosterPane() {
   );
 }
 
-/** The phone's More sheet: the current character's name and every roster action. */
+/** The phone's More sheet: every roster action (what the character is lives in its
+ *  Characteristics tab). */
 function MoreSheet({ onClose }: { onClose: () => void }) {
-  const { profile, cast } = useStudio();
+  const { cast } = useStudio();
   const actions = useCastActions();
   const run = (action: () => void) => () => {
     onClose();
@@ -177,37 +125,7 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
   };
   return (
     <div className="chv-box chv-more" role="dialog" aria-label="Character actions">
-      <label className="chv-more-name">
-        <span>Name</span>
-        <input
-          value={profile.name ?? ''}
-          placeholder="Name"
-          onChange={(e) => {
-            const name = e.target.value;
-            castStore.update((draft) => {
-              draft.name = name;
-            });
-          }}
-        />
-      </label>
-      <label className="chv-more-name">
-        <span>Role</span>
-        <input
-          value={profile.role ?? ''}
-          placeholder="Takes the board's tasks for this role"
-          maxLength={MAX_ROLE_LENGTH}
-          onChange={(e) => {
-            const role = e.target.value;
-            castStore.update((draft) => {
-              setRole(draft, role);
-            });
-          }}
-        />
-      </label>
       <div className="chv-more-grid">
-        {profile.id && (
-          <ViewButton onClick={run(() => openSkillsPanel(profile.id))}>Skills</ViewButton>
-        )}
         <HistoryButtons />
         {ROSTER_ACTIONS.map((action) => (
           <ViewButton key={action.label} onClick={run(() => action.run(actions))}>

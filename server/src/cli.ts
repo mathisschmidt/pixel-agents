@@ -18,9 +18,10 @@ import {
   loadAllPets,
   loadExternalCharacters,
 } from './assetReload.js';
+import { migrateDirectoryDefaults } from './characterDirectories.js';
 import { getCharacterProfiles, watchCharacterProfiles } from './characterProfilesPersistence.js';
 import type { AssetCache, ReloadAssetsSideEffect } from './clientMessageHandler.js';
-import { KEY_BYPASS_PERMISSIONS } from './clientMessageHandler.js';
+import { directoriesMessage, KEY_BYPASS_PERMISSIONS } from './clientMessageHandler.js';
 import {
   getHooksConsent,
   getHooksEnabled,
@@ -352,10 +353,15 @@ async function main(): Promise<void> {
   const adapter = new FileStateAdapter({ namespace: 'standalone' });
   store.setAdapter(adapter);
 
-  // characters.json is shared with the VS Code surface (and hand-editable): follow it.
+  // Directories used to list "default characters": attach them to their characters, once.
+  migrateDirectoryDefaults();
+  // characters.json is shared with the VS Code surface (and hand-editable): follow it. A
+  // Directory's characters are the profiles attached to it, so those go out again too.
+  let terminals: TerminalSessions | undefined;
   const characterProfilesWatcher = watchCharacterProfiles(
     (message) => store.broadcast(message),
     store,
+    () => store.broadcast(directoriesMessage({ store, ptyManager: terminals })),
   );
   // So is the task board.
   const tasksWatcher = watchTasks((message) => store.broadcast(message));
@@ -368,6 +374,7 @@ async function main(): Promise<void> {
     console.error(`[Pixel Agents] --pty-host: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   });
+  terminals = ptyManager;
 
   try {
     // Create runtime first (before server.start, so we can pass it in)

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { defaultPathKey, directoryOf } from '../../../core/src/characterDirectories.js';
+import type { CharacterProfile } from '../../../core/src/characterProfiles.js';
+import { castStore } from '../characters/castStore.js';
 import type { DirectoryModalValues } from '../components/DirectoryModal.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { transport } from '../transport/index.js';
@@ -18,7 +21,45 @@ interface DirectoryAreaMapping {
  *  its own ack (directorySaved) and carries the Area mapping to key by it; a
  *  delete has nothing left to write, and the rebroadcast list is its answer. */
 type PendingDirectoryMutation =
-  { kind: 'save'; mapping: DirectoryAreaMapping } | { kind: 'remove' };
+  | {
+      kind: 'save';
+      mapping: DirectoryAreaMapping;
+      /** The characters to attach, once the host says which path it stored. */
+      characters: number[];
+      /** The path the entry had before this save (its characters move with it). */
+      previousPath?: string;
+    }
+  | { kind: 'remove' };
+
+/**
+ * Attach exactly `characters` to the Directory now at `path` (one that was at
+ * `previousPath` moves with it): the others attached there become global. A character's
+ * home is part of the cast, so this saves the cast at once.
+ */
+function attachDirectoryCharacters(
+  characters: readonly number[],
+  path: string,
+  previousPath: string | undefined,
+): void {
+  const here = (p: CharacterProfile) => {
+    const home = directoryOf(p);
+    return (
+      home !== undefined && (sameDir(home, path) || (!!previousPath && sameDir(home, previousPath)))
+    );
+  };
+  const ids = new Set(characters.map((i) => castStore.getState().profiles[i]?.id));
+  castStore.changeSaved((p) => {
+    const wanted = ids.has(p.id);
+    if (wanted && p.directory === path) return p;
+    if (wanted) return { ...p, directory: path };
+    if (!here(p)) return p;
+    const global = { ...p };
+    delete global.directory;
+    return global;
+  });
+}
+
+const sameDir = (a: string, b: string) => defaultPathKey(a) === defaultPathKey(b);
 
 interface DirectoryEditorInputs {
   directories: Directory[];
@@ -93,6 +134,11 @@ export function useDirectoryEditor({
     const pending = pendingDirectorySaveRef.current;
     if (directorySaved === null || pending?.kind !== 'save') return;
     applyDirectoryAreaMapping(pending.mapping, directorySaved.directory.name);
+    attachDirectoryCharacters(
+      pending.characters,
+      directorySaved.directory.path,
+      pending.previousPath,
+    );
     finishMutation();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directorySaved]);
@@ -135,13 +181,14 @@ export function useDirectoryEditor({
       pendingDirectorySaveRef.current = {
         kind: 'save',
         mapping: { previousKey: editing?.name, areas: values.areas },
+        characters: values.characters,
+        previousPath: editing?.path,
       };
       setDirectoryError(null);
       transport.send({
         type: 'saveDirectory',
         name: values.name,
         path: values.path,
-        characters: values.characters,
         characterOrder: values.characterOrder,
         // Identifies the entry being edited, so a re-pointed path replaces it
         // instead of adding a second Directory.

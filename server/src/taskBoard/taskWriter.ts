@@ -8,7 +8,7 @@
 import * as path from 'path';
 
 import type { LaunchBrief } from '../../../core/src/provider.js';
-import { normalizeRole } from '../../../core/src/tasks.js';
+import { cleanRoles, normalizeRole } from '../../../core/src/tasks.js';
 import { getCharacterProfiles } from '../characterProfilesStore.js';
 import { TASK_SCRIPT_NAME } from '../constants.js';
 
@@ -21,8 +21,10 @@ export function taskScriptPath(packageRoot: string): string {
 export function castRoles(): string[] {
   const roles = new Map<string, string>();
   for (const profile of getCharacterProfiles()) {
-    const key = normalizeRole(profile.role);
-    if (key && !roles.has(key)) roles.set(key, profile.role!.trim());
+    for (const role of cleanRoles(profile.roles)) {
+      const key = normalizeRole(role);
+      if (!roles.has(key)) roles.set(key, role);
+    }
   }
   return [...roles.values()];
 }

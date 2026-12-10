@@ -33,6 +33,7 @@ import {
   loadExternalCharacters,
 } from '../../server/src/assetReload.js';
 import { cardOrderMessage, saveCardOrder } from '../../server/src/cardOrder.js';
+import { migrateDirectoryDefaults } from '../../server/src/characterDirectories.js';
 import {
   characterProfilesLoadedMessage,
   handleCharacterProfilesClientMessage,
@@ -156,9 +157,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.store.setAdapter(this.adapter);
     // Through the store: the panel hears it there, and so do the embedded
     // server's /ws clients.
+    // Directories used to list "default characters": attach them to their characters, once.
+    migrateDirectoryDefaults();
     this.characterProfilesWatcher = watchCharacterProfiles(
       (m) => this.store.broadcast(m),
       this.store,
+      () => this.sendDirectories(),
     );
     // The task board: tasks.json is shared with the standalone surface, and a task goes to
     // an agent of its role by being typed into the agent's terminal (VS Code launches no

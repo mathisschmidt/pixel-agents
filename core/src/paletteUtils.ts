@@ -35,18 +35,19 @@ export function repeatFor(palette: number, worn: Iterable<WornLook>): number {
 }
 
 /**
- * A character picked at random for a new agent among those with the fewest
- * copies in the office: who walks in is a surprise, but the copies stay even.
- * It never repeats one already in the office while some character is free,
- * and once the whole cast is in, no character gets a third copy until every
- * one has a second (and so on). Among those, it prefers characters no
- * Directory claims as a default (`reserved`), so a Directory's characters stay
- * available for its own launches.
+ * A character picked at random for an agent the office did not launch (adopted from another
+ * terminal, restored without a look) among those with the fewest copies in the office: it
+ * never repeats one already in the office while some character is free, and once the whole
+ * cast is in, no character gets a third copy until every one has a second (and so on). Such
+ * an agent can't be refused, so it may repeat; launches the office makes never do
+ * (characterDirectories.ts chooseLaunchCharacter). Characters attached to a Directory
+ * (`reserved`) are left out — they work only in their own Directory — unless every
+ * character is.
  *
  * @param paletteCount - Total number of available palettes (e.g., 6)
  * @param worn - The looks of the agents already in the office
  * @param random - Source of randomness in [0, 1) (tests pass a fixed one)
- * @param reserved - Palettes to leave for whoever claims them (Directory defaults)
+ * @param reserved - Palettes not to pick (characters attached to a Directory)
  */
 export function pickRandomPalette(
   paletteCount: number,
@@ -54,17 +55,16 @@ export function pickRandomPalette(
   random: () => number = Math.random,
   reserved: ReadonlySet<number> = new Set(),
 ): number {
-  const copies = new Array<number>(paletteCount).fill(0);
+  const all = Array.from({ length: paletteCount }, (_, palette) => palette);
+  const open = all.filter((palette) => !reserved.has(palette));
+  const allowed = open.length > 0 ? open : all;
+  const copies = new Map<number, number>(allowed.map((palette) => [palette, 0]));
   for (const look of worn) {
-    if (look.palette !== undefined && look.palette < paletteCount) copies[look.palette]++;
+    const n = look.palette === undefined ? undefined : copies.get(look.palette);
+    if (n !== undefined) copies.set(look.palette!, n + 1);
   }
-  const fewest = Math.min(...copies);
-  const candidates: number[] = [];
-  for (let palette = 0; palette < paletteCount; palette++) {
-    if (copies[palette] === fewest) candidates.push(palette);
-  }
-  const unclaimed = candidates.filter((palette) => !reserved.has(palette));
-  const pool = unclaimed.length > 0 ? unclaimed : candidates;
+  const fewest = Math.min(...copies.values());
+  const pool = allowed.filter((palette) => copies.get(palette) === fewest);
   return pool[Math.floor(random() * pool.length)];
 }
 
@@ -74,9 +74,9 @@ export interface LookRequest {
   worn: readonly WornLook[];
   /** A character picked from the roster: worn even when someone else wears it. */
   picked?: number;
-  /** The launch Directory's default characters (pickDirectoryCharacter). */
+  /** The Directory's own characters, those attached to it (pickDirectoryCharacter). */
   directory?: { characters?: readonly number[]; characterOrder?: DirectoryCharacterOrder };
-  /** Characters a random pick leaves for their Directories (pickRandomPalette). */
+  /** Characters a random pick leaves out: those attached to a Directory (pickRandomPalette). */
   reserved?: ReadonlySet<number>;
   random?: () => number;
 }
@@ -89,9 +89,13 @@ export function rosterPick(raw: unknown, paletteCount: number): number | undefin
 }
 
 /**
- * A new agent's look, first match wins: the roster pick, else one of the
- * launch Directory's defaults no one wears, else a random pick. Whichever it
- * is, an agent wearing a character already in the office is its next repeat.
+ * A look for an agent that has to get one whatever the office holds (adopted,
+ * restored, or launched by a surface that never refuses: VS Code), first match
+ * wins: the roster pick, else one of the Directory's own characters no one
+ * wears, else a random pick among the global characters. Whichever it is, an
+ * agent wearing a character already in the office is its next repeat. Launches
+ * the standalone office makes choose with chooseLaunchCharacter instead, which
+ * refuses rather than repeat.
  */
 export function chooseLook(request: LookRequest): Look {
   const { paletteCount, worn, directory, random = Math.random } = request;

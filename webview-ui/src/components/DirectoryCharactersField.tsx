@@ -1,15 +1,15 @@
 import { useState } from 'react';
 
+import { directoryOf } from '../../../core/src/characterDirectories.js';
 import type { DirectoryCharacterOrder } from '../../../core/src/messages.js';
 import { useCast } from '../characters/castStore.js';
 import { characterLabel } from '../characters/profiles.js';
 import { getLoadedCharacterCount } from '../office/sprites/spriteData.js';
 import { CharacterMugShot } from './CharacterMugShot.js';
 import { PixelIcon } from './ui/PixelIcon.js';
-import { useCardReorder } from './useCardReorder.js';
 
 interface DirectoryCharactersFieldProps {
-  /** Default characters (palette indices), highest priority first. */
+  /** The Directory's own characters (palette indices): those attached to it. */
   characters: number[];
   order: DirectoryCharacterOrder;
   onChange: (characters: number[], order: DirectoryCharacterOrder) => void;
@@ -17,16 +17,17 @@ interface DirectoryCharactersFieldProps {
 
 const ORDER_HINT: Record<DirectoryCharacterOrder, string> = {
   priority:
-    'Agents launched here wear the first one not in the office; once all are, someone no one is wearing.',
+    'They work only here. A launch here wears the first one not at work, then a free global character.',
   random:
-    'Agents launched here wear a random one not in the office; once all are, someone no one is wearing.',
+    'They work only here. A launch here wears a random one not at work, then a free global character.',
 };
 
 /**
- * The Directory modal's default characters: the chosen ones in priority order
- * (drag to reorder: a mouse drag, or a long press on touch; × removes), a `+`
- * that opens the rest of the cast to add from, and whether launches take them
- * in order or at random.
+ * The Directory modal's characters: the ones attached to this Directory, in the cast's order
+ * (× makes one global again), a `+` that opens the global characters to attach one, and
+ * whether launches take them in order or at random. Attaching happens when the Directory is
+ * saved (useDirectoryEditor); a character of another Directory moves from the Characters
+ * view's Characteristics tab.
  */
 export function DirectoryCharactersField({
   characters,
@@ -36,21 +37,17 @@ export function DirectoryCharactersField({
   const cast = useCast();
   const [isPicking, setIsPicking] = useState(false);
   const count = getLoadedCharacterCount();
-  // A default whose character was deleted is dropped on the next save.
-  const chosen = characters.filter((c) => c < count);
-  const available = Array.from({ length: count }, (_, i) => i).filter((i) => !chosen.includes(i));
-  const reorder = useCardReorder({
-    ids: chosen,
-    axis: 'x',
-    enabled: chosen.length > 1,
-    onCommit: (next) => onChange(next, order),
-  });
+  const chosen = characters.filter((c) => c < count).sort((a, b) => a - b);
+  // Global characters only: an attached one belongs to its own Directory.
+  const available = Array.from({ length: count }, (_, i) => i).filter(
+    (i) => !chosen.includes(i) && directoryOf(cast.profiles[i]) === undefined,
+  );
   const label = (i: number) => characterLabel(cast.profiles[i], i);
 
   return (
     <div data-testid="directory-characters-field" className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-8">
-        <span className="text-xs text-text-muted">Characters</span>
+        <span className="text-xs text-text-muted">Its characters</span>
         {chosen.length > 0 && (
           <span className="flex gap-4">
             {(['priority', 'random'] as const).map((o) => (
@@ -65,37 +62,20 @@ export function DirectoryCharactersField({
                     : 'bg-transparent border-border text-text-muted hover:text-text'
                 }`}
               >
-                {o === 'priority' ? 'Priority' : 'Random'}
+                {o === 'priority' ? 'In order' : 'Random'}
               </button>
             ))}
           </span>
         )}
       </div>
-      <div
-        ref={reorder.containerRef}
-        className="flex items-stretch gap-4 overflow-x-auto overscroll-contain pixel-scrollbar pb-2"
-      >
-        {reorder.displayIds.map((palette, position) => (
+      <div className="flex items-stretch gap-4 overflow-x-auto overscroll-contain pixel-scrollbar pb-2">
+        {chosen.map((palette) => (
           <div
             key={palette}
-            ref={reorder.cardRef(palette)}
-            onTouchStart={reorder.onTouchStart(palette)}
-            onMouseDown={reorder.onMouseDown(palette)}
             title={label(palette)}
-            className={`relative shrink-0 flex border-2 bg-bg-thumb select-none [-webkit-touch-callout:none] ${
-              chosen.length > 1 ? 'cursor-grab' : ''
-            } ${
-              reorder.draggingId === palette
-                ? 'z-10 opacity-70 -translate-y-4 border-accent-bright'
-                : 'border-border'
-            }`}
+            className="relative shrink-0 flex border-2 border-border bg-bg-thumb"
           >
             <CharacterMugShot palette={palette} repeat={0} />
-            {order === 'priority' && (
-              <span className="absolute bottom-0 left-0 px-2 bg-bg text-2xs leading-none text-text-muted">
-                {position + 1}
-              </span>
-            )}
             <button
               type="button"
               onClick={() =>
@@ -104,8 +84,8 @@ export function DirectoryCharactersField({
                   order,
                 )
               }
-              aria-label={`Remove ${label(palette)}`}
-              title="Remove"
+              aria-label={`Make ${label(palette)} global`}
+              title="Make global (usable in every Directory)"
               className="absolute top-0 right-0 flex p-2 bg-bg border-none rounded-none cursor-pointer leading-none text-text-muted hover:text-text"
             >
               <PixelIcon name="close" scale={1} />
@@ -117,8 +97,8 @@ export function DirectoryCharactersField({
             type="button"
             onClick={() => setIsPicking((open) => !open)}
             aria-expanded={isPicking}
-            aria-label="Add a default character"
-            title="Add a default character"
+            aria-label="Attach a character"
+            title="Attach a global character to this Directory"
             className={`shrink-0 w-44 flex items-center justify-center border-2 border-dashed rounded-none cursor-pointer bg-transparent ${
               isPicking
                 ? 'border-accent-bright text-text'
@@ -142,7 +122,7 @@ export function DirectoryCharactersField({
                 onChange([...chosen, palette], order);
                 if (available.length === 1) setIsPicking(false);
               }}
-              aria-label={`Add ${label(palette)}`}
+              aria-label={`Attach ${label(palette)}`}
               title={label(palette)}
               className="shrink-0 flex p-0 bg-bg-thumb border-2 border-transparent rounded-none cursor-pointer hover:border-border"
             >
@@ -153,7 +133,7 @@ export function DirectoryCharactersField({
       )}
       <span className="text-2xs text-text-muted">
         {chosen.length === 0
-          ? 'None: agents launched here wear a random character no one is wearing.'
+          ? 'None of its own: agents launched here wear a free global character.'
           : ORDER_HINT[order]}
       </span>
     </div>

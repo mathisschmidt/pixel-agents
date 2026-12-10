@@ -4,10 +4,12 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { StateAdapter } from '../../core/src/adapter.js';
+import { DEFAULT_CHARACTER_PROFILES } from '../../core/src/defaultCharacterProfiles.js';
 import type { HookProvider } from '../../core/src/provider.js';
 import type { PersistedAgent } from '../../core/src/schemas.js';
 import { AgentRuntime } from '../src/agentRuntime.js';
 import { AgentStateStore } from '../src/agentStateStore.js';
+import { writeCharacterProfiles } from '../src/characterProfilesPersistence.js';
 import { JSONL_POLL_INTERVAL_MS } from '../src/constants.js';
 import { claudeProvider } from '../src/providers/hook/claude/claude.js';
 import type { IPty, PtyModule, PtySpawnOptions } from '../src/terminal/ptyModule.js';
@@ -230,14 +232,75 @@ describe('launchStandaloneAgent', () => {
     ).toEqual({ CLAUDECODE: null, CLAUDE_CODE_SESSION_ID: null });
   });
 
-  it('wears the character picked from the roster even when it is taken, the copy in red clothes', () => {
+  it('refuses a picked character already at work: one character, one session', () => {
     const harness = workingPtyManager();
+    const reasons: string[] = [];
 
     launch(harness, { palette: 2 });
-    launch(harness, { palette: 2 });
+    const second = launch(harness, { palette: 2, onRefused: (r: string) => reasons.push(r) });
 
-    expect(store.get(1)).toMatchObject({ palette: 2, repeat: 0 });
-    expect(store.get(2)).toMatchObject({ palette: 2, repeat: 1 });
+    expect(second).toBeNull();
+    expect(store.size).toBe(1);
+    expect(store.nextAgentId.current).toBe(2);
+    expect(harness.spawnArgs).toHaveLength(1);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toMatch(/already at work/);
+  });
+
+  it('with every character at work, a launch is refused instead of dressing a copy', () => {
+    const harness = workingPtyManager();
+    const count = DEFAULT_CHARACTER_PROFILES.length;
+    for (let i = 0; i < count; i++) expect(launch(harness)).toBe(i + 1);
+    const palettes = [...store.values()].map((a) => a.palette).sort();
+    expect(palettes).toEqual(Array.from({ length: count }, (_, i) => i));
+    expect([...store.values()].every((a) => a.repeat === 0)).toBe(true);
+
+    const reasons: string[] = [];
+    expect(launch(harness, { onRefused: (r: string) => reasons.push(r) })).toBeNull();
+    expect(reasons[0]).toMatch(/Every character/);
+  });
+
+  it('a resumed conversation whose character is at work wears another free one', () => {
+    const harness = workingPtyManager();
+    launch(harness, { palette: 3 });
+    const sessionId = '0b8a701c-400d-41ea-801f-40de5e070a8d';
+    const transcript = path.join(projectDir, `${sessionId}.jsonl`);
+    fs.writeFileSync(transcript, '{"type":"user"}\n');
+
+    const id = launch(harness, { palette: 3, resume: { sessionId, transcript } });
+
+    expect(id).toBe(2);
+    expect(store.get(2)?.palette).not.toBe(3);
+    expect(store.get(2)?.repeat).toBe(0);
+  });
+
+  it("launches a Directory's own characters first, never another Directory's", () => {
+    const home = process.env.HOME;
+    const projectHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pxl-launch-projects-'));
+    process.env.HOME = projectHome;
+    try {
+      const other = path.join(tempDir, 'other');
+      fs.mkdirSync(other);
+      const cast = DEFAULT_CHARACTER_PROFILES.map((p, i) =>
+        i === 4 ? { ...p, directory: tempDir } : i === 0 ? p : { ...p, directory: other },
+      );
+      expect(writeCharacterProfiles(cast)).toBe(true);
+      const harness = workingPtyManager();
+      const reasons: string[] = [];
+      const onRefused = (r: string) => reasons.push(r);
+
+      expect(launch(harness, { directoryPath: tempDir })).toBe(1);
+      expect(store.get(1)?.palette).toBe(4); // its own
+      expect(launch(harness, { directoryPath: tempDir })).toBe(2);
+      expect(store.get(2)?.palette).toBe(0); // then the global one
+      expect(launch(harness, { directoryPath: tempDir, onRefused })).toBeNull();
+      expect(launch(harness, { directoryPath: tempDir, palette: 2, onRefused })).toBeNull();
+      expect(reasons[0]).toMatch(/Every character/);
+      expect(reasons[1]).toMatch(/belongs to/);
+    } finally {
+      process.env.HOME = home;
+      fs.rmSync(projectHome, { recursive: true, force: true });
+    }
   });
 
   it('ignores a picked character that is not in the roster', () => {

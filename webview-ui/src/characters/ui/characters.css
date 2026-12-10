@@ -705,6 +705,90 @@
   font-size: 15px;
 }
 
+/* ── Characteristics ─────────────────────────────────────── */
+.chv-tabs button.chv-tab-traits {
+  border-style: double;
+}
+.chv-traits {
+  max-width: 560px;
+}
+.chv-traits h2 {
+  margin: 0;
+}
+.chv-hint {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text-muted-solid);
+}
+.chv-field {
+  width: 100%;
+  min-width: 0;
+  background: var(--color-bg-dark);
+  border: 2px solid var(--color-border);
+  padding: 4px 8px;
+  font-size: 16px;
+  color: inherit;
+}
+.chv-field:focus {
+  border-color: var(--color-accent-bright);
+  outline: none;
+}
+.chv-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chv-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--color-active-bg);
+  border: 2px solid var(--color-accent-bright);
+  padding: 2px 4px 2px 8px;
+  font-size: 15px;
+}
+.chv-chip button {
+  background: transparent;
+  border: 0;
+  padding: 3px;
+  display: flex;
+  color: var(--color-text-muted-solid);
+  cursor: pointer;
+}
+.chv-chip button:hover {
+  color: var(--color-danger);
+}
+.chv-role-add {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+}
+.chv-skill-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 4px 12px;
+}
+.chv-skill-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.chv-traits .chv-btn {
+  justify-self: start;
+}
+.chv-traits-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* ── Roster ──────────────────────────────────────────────── */
 .chv-roster {
   padding: 12px;
@@ -734,60 +818,32 @@
   border-color: var(--color-accent-bright);
   background: var(--color-active-bg);
 }
-.chv-card-pick {
-  background: none;
-  border: 0;
-  padding: 0;
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-}
-.chv-card-file {
-  font-size: 14px;
-  color: var(--color-text-muted-solid);
-}
-.chv-card input {
-  width: 100%;
-  background: var(--color-bg-dark);
-  border: 1px solid var(--color-border);
-  font-size: 15px;
-  padding: 1px 4px;
-  text-align: center;
-}
-.chv-card input.chv-card-role {
-  font-size: 13px;
-  color: var(--color-text-muted-solid);
-  border-style: dashed;
-}
-/* An empty role must still read as a field to fill: it is what puts a character on the board. */
-.chv-card input.chv-card-role::placeholder {
-  color: var(--color-text-muted-solid);
-  opacity: 1;
-}
-.chv-card-skills {
-  width: 100%;
-  background: transparent;
-  border: 1px dashed var(--color-border);
-  color: var(--color-text-muted-solid);
-  font-size: 13px;
-  padding: 1px 4px;
+.chv-card.chv-card-pick {
   cursor: pointer;
+  color: inherit;
+  font: inherit;
 }
-.chv-card-skills:hover {
-  color: var(--color-text);
-  border-color: var(--color-text-muted-solid);
+.chv-card.chv-card-pick:hover {
+  border-color: var(--color-border);
 }
-.chv-card-x {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  background: transparent;
-  border: 0;
-  padding: 4px;
-  display: flex;
+.chv-card.chv-card-pick[aria-current='true'] {
+  border-color: var(--color-accent-bright);
 }
-.chv-card-x:hover {
-  color: var(--color-danger);
+.chv-card-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+/* its Directory, when it has one (a global character shows none) */
+.chv-card-dir {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--color-text-muted-solid);
 }
 .chv-card-add {
   border: 2px dashed var(--color-border);

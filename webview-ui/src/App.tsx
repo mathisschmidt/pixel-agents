@@ -1,15 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { toMajorMinor } from './changelogData.js';
+import { castStore } from './characters/castStore.js';
+import {
+  checkLaunch,
+  duplicateFor,
+  type OfficeCast,
+  OfficeCastContext,
+  useWornCharacters,
+} from './characters/launchCheck.js';
 import { CharactersView } from './characters/ui/CharactersView.js';
+import type { StudioTab } from './characters/ui/studio.js';
 import { AgentCardBar } from './components/AgentCardBar.js';
 import { BottomToolbar } from './components/BottomToolbar.js';
 import { ChangelogModal } from './components/ChangelogModal.js';
+import { CharactersMadeGlobalNotice, LaunchRefusedToast } from './components/CharacterNotices.js';
 import { ConnectionIndicator } from './components/ConnectionIndicator.js';
 import { DebugView } from './components/DebugView.js';
 import { DirectoryModal } from './components/DirectoryModal.js';
 import { EditActionBar } from './components/EditActionBar.js';
 import { IntroBubble } from './components/IntroBubble.js';
+import { type LaunchBlocked, LaunchBlockedModal } from './components/LaunchBlockedModal.js';
 import { LoadingScene } from './components/LoadingScene.js';
 import { MigrationNotice } from './components/MigrationNotice.js';
 import { SettingsModal } from './components/SettingsModal.js';
@@ -31,7 +42,7 @@ import { useConversationSidebar } from './conversations/useConversationSidebar.j
 import { useDirectoryEditor } from './hooks/useDirectoryEditor.js';
 import { useEditorActions } from './hooks/useEditorActions.js';
 import { useEditorKeyboard } from './hooks/useEditorKeyboard.js';
-import { useExtensionMessages } from './hooks/useExtensionMessages.js';
+import { type Directory, useExtensionMessages } from './hooks/useExtensionMessages.js';
 import { useIntroTour } from './hooks/useIntroTour.js';
 import { useIsMobile } from './hooks/useIsMobile.js';
 import { useKeyboardViewport } from './hooks/useKeyboardViewport.js';
@@ -56,6 +67,7 @@ import { isRotatable } from './office/layout/furnitureCatalog.js';
 import { migrateLayoutColors } from './office/layout/layoutSerializer.js';
 import { overlayProjection } from './office/projection.js';
 import { getPetCount } from './office/sprites/petSpriteData.js';
+import { getLoadedCharacterCount } from './office/sprites/spriteData.js';
 import { EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
 import { isBrowserRuntime, isE2E } from './runtime.js';
 import { SkillsModal } from './skills/SkillsModal.js';
@@ -177,11 +189,26 @@ function App() {
     } else if (panel === 'monitor') setIsMonitorOpen(true);
     else openSkillsPanel();
   }, []);
+  // The tab the Characters view opens on (the Characteristics tab for a character to attach).
+  const [charactersTab, setCharactersTab] = useState<StudioTab>('body');
   const openCharacters = useCallback(() => {
     setIsSettingsOpen(false);
     setIsCharactersOpen(true);
   }, []);
-  const closeCharacters = useCallback(() => setIsCharactersOpen(false), []);
+  const closeCharacters = useCallback(() => {
+    setIsCharactersOpen(false);
+    setCharactersTab('body');
+  }, []);
+  /** Open the Characters view on one character, on its Characteristics tab. */
+  const checkCharacter = useCallback(
+    (characterId: string) => {
+      const index = castStore.getState().profiles.findIndex((p) => p.id === characterId);
+      if (index >= 0) castStore.select(index);
+      setCharactersTab('traits');
+      openCharacters();
+    },
+    [openCharacters],
+  );
   const [isHooksInfoOpen, setIsHooksInfoOpen] = useState(false);
   const [hooksTooltipDismissed, setHooksTooltipDismissed] = useState(false);
   const [isDebugMode, setIsDebugMode] = useState(false);
@@ -218,6 +245,26 @@ function App() {
   const { launch: launchIntoDirectory, resume: resumeAndFocus } = useLaunchActions(
     terminalDrawer.expectLaunch,
   );
+  // One character, one session: a launch nobody free could wear is answered here (its
+  // agent opened, or the Directory's characters at work shown) instead of being sent.
+  const worn = useWornCharacters(getOfficeState());
+  const [launchBlocked, setLaunchBlocked] = useState<LaunchBlocked | null>(null);
+  const openAgentRef = useRef<(agentId: number) => void>(() => {});
+  const launchChecked = useCallback(
+    (directory: Directory, palette?: number) => {
+      const check = checkLaunch(
+        castStore.getState().profiles,
+        getLoadedCharacterCount(),
+        getOfficeState().wornCharacters(),
+        directory,
+        palette,
+      );
+      if (check.kind === 'busy') openAgentRef.current(check.agentId);
+      else if (check.kind === 'blocked') setLaunchBlocked({ directory, refusal: check.refusal });
+      else launchIntoDirectory(directory, palette);
+    },
+    [launchIntoDirectory],
+  );
   const wakeFromPhone = useCallback(
     (agentId: number) => wakeIfAsleep(getOfficeState(), agentId, terminalDrawer.expectLaunch),
     [terminalDrawer.expectLaunch],
@@ -227,7 +274,7 @@ function App() {
     terminalAgentIds,
     drawer: terminalDrawer,
     focusedAgentId,
-    launchAgent: launchIntoDirectory,
+    launchAgent: launchChecked,
     wakeAgent: wakeFromPhone,
   });
 
@@ -476,6 +523,26 @@ function App() {
       handleCardSelect(agentId);
     },
     [handleCardSelect],
+  );
+  // An agent opened from the roster or a refused launch: as its card would (phone: its page).
+  openAgentRef.current = isMobile ? mobileShell.openAgent : openAgentFromSidebar;
+  const officeCast = useMemo<OfficeCast>(
+    () => ({ worn, openAgent: (agentId) => openAgentRef.current(agentId), directories }),
+    [worn, directories],
+  );
+  // A copy (or a new character) for a Directory whose characters are all at work: made in the
+  // draft and opened on its Characteristics tab, to name and save.
+  const duplicateForDirectory = useCallback(
+    (palette: number | null) => {
+      const directory = launchBlocked?.directory;
+      if (!directory) return;
+      const source = palette === null ? undefined : castStore.getState().profiles[palette];
+      if (castStore.add([duplicateFor(source, directory.path)])) {
+        setCharactersTab('traits');
+        openCharacters();
+      }
+    },
+    [launchBlocked, openCharacters],
   );
 
   const officeState = getOfficeState();
@@ -785,7 +852,7 @@ function App() {
           onEditDirectory={directoryEditor.edit}
           terminalAvailable={terminalAvailable}
           terminalUnavailableReason={terminalUnavailableReason}
-          onLaunch={launchIntoDirectory}
+          onLaunch={launchChecked}
         />
       )}
 
@@ -839,268 +906,283 @@ function App() {
     // Desktop: split view — the office region flexes to fill the space left of
     // the terminal panel. Mobile: a column — the sliding office/terminal track
     // on top, the agent-card bar pinned along the bottom.
-    <div
-      className={`w-full h-full relative overflow-hidden flex ${isMobile ? 'flex-col' : ''}`}
-      style={
-        isMobile && keyboard.clampHeight !== null ? { height: keyboard.clampHeight } : undefined
-      }
-    >
-      {isMobile ? (
-        <MobileShell
-          office={officeRegion}
-          shell={mobileShell}
-          drawer={terminalDrawer}
-          agentIds={cardAgents}
-          terminalAgentIds={terminalAgentIds}
-          focusedAgentId={focusedAgentId}
-          terminalAvailable={terminalAvailable}
-          terminalUnavailableReason={terminalUnavailableReason}
-          directories={directories}
-          onAddDirectory={directoryEditor.add}
-          onEditDirectory={directoryEditor.edit}
-          onCloseAgent={handleCloseAgent}
-          onReorder={officeReadOnly ? undefined : saveCardOrder}
-          onOpenCharacters={officeReadOnly ? undefined : openCharacters}
-          keyboardOpen={keyboard.keyboardOpen}
-          menuSwipe={officeReadOnly ? undefined : menu.swipe}
-        />
-      ) : (
-        <>
-          {hasSidebar && (
-            <ConversationSidebar
-              open={sidebar.open}
-              onResume={resumeAndFocus}
-              onOpenAgent={openAgentFromSidebar}
-              statusFor={terminalDrawer.statusFor}
-              isSettingsOpen={isSettingsOpen}
-              onToggleSettings={() => setIsSettingsOpen((v) => !v)}
-              onSearch={setConversationSearch}
-            />
-          )}
+    <OfficeCastContext.Provider value={officeCast}>
+      <div
+        className={`w-full h-full relative overflow-hidden flex ${isMobile ? 'flex-col' : ''}`}
+        style={
+          isMobile && keyboard.clampHeight !== null ? { height: keyboard.clampHeight } : undefined
+        }
+      >
+        {isMobile ? (
+          <MobileShell
+            office={officeRegion}
+            shell={mobileShell}
+            drawer={terminalDrawer}
+            agentIds={cardAgents}
+            terminalAgentIds={terminalAgentIds}
+            focusedAgentId={focusedAgentId}
+            terminalAvailable={terminalAvailable}
+            terminalUnavailableReason={terminalUnavailableReason}
+            directories={directories}
+            onAddDirectory={directoryEditor.add}
+            onEditDirectory={directoryEditor.edit}
+            onCloseAgent={handleCloseAgent}
+            onReorder={officeReadOnly ? undefined : saveCardOrder}
+            onOpenCharacters={officeReadOnly ? undefined : openCharacters}
+            keyboardOpen={keyboard.keyboardOpen}
+            menuSwipe={officeReadOnly ? undefined : menu.swipe}
+          />
+        ) : (
+          <>
+            {hasSidebar && (
+              <ConversationSidebar
+                open={sidebar.open}
+                onResume={resumeAndFocus}
+                onOpenAgent={openAgentFromSidebar}
+                statusFor={terminalDrawer.statusFor}
+                isSettingsOpen={isSettingsOpen}
+                onToggleSettings={() => setIsSettingsOpen((v) => !v)}
+                onSearch={setConversationSearch}
+              />
+            )}
 
-          {officeRegion}
+            {officeRegion}
 
-          {/* The same cards, in the same order, as the phone's bar: every
+            {/* The same cards, in the same order, as the phone's bar: every
               main agent, external sessions included. A card with a terminal
               pane is its tab (standalone); any other raises the agent's
               editor terminal where there is one (VS Code) and selects its
               character. */}
-          {!(isDebugMode && !terminalAvailable) && (
-            <AgentCardBar
-              agentIds={cardAgents}
-              activeAgentId={terminalAvailable ? terminalDrawer.shownAgentId : null}
-              focusedAgentId={focusedAgentId}
-              getAppearance={terminalDrawer.getAppearance}
-              statusFor={terminalDrawer.statusFor}
-              onSelect={handleCardSelect}
-              onClose={handleCloseAgent}
-              onReorder={officeReadOnly ? undefined : saveCardOrder}
-              trailing={
-                terminalAvailable && terminalAgentIds.length > 0 ? (
-                  <TerminalHideRibbon shown={terminalDrawer.isOpen} onHide={terminalDrawer.close} />
-                ) : undefined
-              }
-            />
-          )}
+            {!(isDebugMode && !terminalAvailable) && (
+              <AgentCardBar
+                agentIds={cardAgents}
+                activeAgentId={terminalAvailable ? terminalDrawer.shownAgentId : null}
+                focusedAgentId={focusedAgentId}
+                getAppearance={terminalDrawer.getAppearance}
+                statusFor={terminalDrawer.statusFor}
+                onSelect={handleCardSelect}
+                onClose={handleCloseAgent}
+                onReorder={officeReadOnly ? undefined : saveCardOrder}
+                trailing={
+                  terminalAvailable && terminalAgentIds.length > 0 ? (
+                    <TerminalHideRibbon
+                      shown={terminalDrawer.isOpen}
+                      onHide={terminalDrawer.close}
+                    />
+                  ) : undefined
+                }
+              />
+            )}
 
-          {/* Standalone with a terminal: terminalAvailable is only ever true when
+            {/* Standalone with a terminal: terminalAvailable is only ever true when
               the server reports a working PTY to a tokened session, which VS
               Code's surface never does. In flow as a flex sibling so the office
               region reflows beside it instead of being overlaid. */}
-          {terminalAvailable && (
-            <TerminalDrawer
-              agentIds={terminalAgentIds}
-              shownAgentId={terminalDrawer.shownAgentId}
-              isOpen={terminalDrawer.isOpen}
-              widthPx={terminalDrawer.widthPx}
-              onResizeStart={terminalDrawer.onResizeStart}
-              onStatusChange={terminalDrawer.onStatusChange}
-            />
-          )}
-        </>
-      )}
+            {terminalAvailable && (
+              <TerminalDrawer
+                agentIds={terminalAgentIds}
+                shownAgentId={terminalDrawer.shownAgentId}
+                isOpen={terminalDrawer.isOpen}
+                widthPx={terminalDrawer.widthPx}
+                onResizeStart={terminalDrawer.onResizeStart}
+                onStatusChange={terminalDrawer.onStatusChange}
+              />
+            )}
+          </>
+        )}
 
-      {/* Hooks info modal. Top level, beside the other modals: inside the
+        {/* Hooks info modal. Top level, beside the other modals: inside the
           office region it would sit in the mobile shell's transformed track,
           and a transformed ancestor is the containing block of position:
           fixed — the modal would size to the 200%-wide track. */}
-      <Modal
-        isOpen={isHooksInfoOpen}
-        onClose={() => setIsHooksInfoOpen(false)}
-        title="Instant Detection is ON"
-        zIndex={52}
-      >
-        <div className="text-base text-text px-10" style={{ lineHeight: 1.4 }}>
-          <p className="mb-8">Your Pixel Agents office now reacts in real-time:</p>
-          <ul className="mb-8 pl-18 list-disc m-0">
-            <li className="text-sm mb-2">Permission prompts appear instantly</li>
-            <li className="text-sm mb-2">Turn completions detected the moment they happen</li>
-            <li className="text-sm mb-2">Sound notifications play immediately</li>
-          </ul>
-          <p className="mb-12 text-text-muted">
-            This works through Claude Code Hooks, small event listeners that notify Pixel Agents
-            whenever something happens in your Claude sessions.
-          </p>
-          <div className="text-center">
-            <button
-              onClick={() => setIsHooksInfoOpen(false)}
-              className="py-4 px-20 text-lg bg-accent text-white border-2 border-accent rounded-none cursor-pointer shadow-pixel"
-            >
-              Got it
-            </button>
+        <Modal
+          isOpen={isHooksInfoOpen}
+          onClose={() => setIsHooksInfoOpen(false)}
+          title="Instant Detection is ON"
+          zIndex={52}
+        >
+          <div className="text-base text-text px-10" style={{ lineHeight: 1.4 }}>
+            <p className="mb-8">Your Pixel Agents office now reacts in real-time:</p>
+            <ul className="mb-8 pl-18 list-disc m-0">
+              <li className="text-sm mb-2">Permission prompts appear instantly</li>
+              <li className="text-sm mb-2">Turn completions detected the moment they happen</li>
+              <li className="text-sm mb-2">Sound notifications play immediately</li>
+            </ul>
+            <p className="mb-12 text-text-muted">
+              This works through Claude Code Hooks, small event listeners that notify Pixel Agents
+              whenever something happens in your Claude sessions.
+            </p>
+            <div className="text-center">
+              <button
+                onClick={() => setIsHooksInfoOpen(false)}
+                className="py-4 px-20 text-lg bg-accent text-white border-2 border-accent rounded-none cursor-pointer shadow-pixel"
+              >
+                Got it
+              </button>
+            </div>
+            <p className="mt-8 text-xs text-text-muted text-center">
+              To disable, go to Settings {'>'} Instant Detection
+            </p>
           </div>
-          <p className="mt-8 text-xs text-text-muted text-center">
-            To disable, go to Settings {'>'} Instant Detection
-          </p>
-        </div>
-      </Modal>
-      {/* Rendered at the composition root, not inside a launch surface: the
+        </Modal>
+        {/* Rendered at the composition root, not inside a launch surface: the
           drawer that opens it lives in BottomToolbar on desktop and
           MobileAgentBar on mobile, and both close as soon as it appears. */}
-      <DirectoryModal
-        isOpen={directoryEditor.modal.open}
-        editing={directoryEditor.modal.editing}
-        error={directoryEditor.error}
-        suggestions={directorySuggestions}
-        areas={areaLabels}
-        assignedAreas={directoryEditor.assignedAreas}
-        onSubmit={directoryEditor.submit}
-        onDelete={directoryEditor.remove}
-        onClose={directoryEditor.close}
-      />
-
-      <ChangelogModal
-        isOpen={isChangelogOpen}
-        onClose={() => setIsChangelogOpen(false)}
-        currentVersion={extensionVersion}
-      />
-
-      {isMobile && !officeReadOnly && (
-        <MobileMenu
-          open={menu.open}
-          onOpen={menu.show}
-          onClose={menu.close}
-          swipeRef={menu.swipe}
-          onOpenSettings={() => setIsSettingsOpen(true)}
-          showConversations={terminalAvailable}
-          onResume={resumeAndFocus}
-          onOpenAgent={mobileShell.openAgent}
-          statusFor={terminalDrawer.statusFor}
-          onSearch={setConversationSearch}
+        <DirectoryModal
+          isOpen={directoryEditor.modal.open}
+          editing={directoryEditor.modal.editing}
+          error={directoryEditor.error}
+          suggestions={directorySuggestions}
+          areas={areaLabels}
+          assignedAreas={directoryEditor.assignedAreas}
+          onSubmit={directoryEditor.submit}
+          onDelete={directoryEditor.remove}
+          onClose={directoryEditor.close}
         />
-      )}
 
-      {/* Every conversation, searched (the sidebar's search field, "See all"). */}
-      <ConversationSearch
-        scope={conversationSearch}
-        onClose={() => setConversationSearch(null)}
-        onResume={(sessionId, directoryPath) => {
-          resumeAndFocus(sessionId, directoryPath);
-          if (isMobile) menu.close();
-        }}
-        onOpenAgent={(agentId) => {
-          if (isMobile) {
-            mobileShell.openAgent(agentId);
-            menu.close();
-          } else {
-            openAgentFromSidebar(agentId);
-          }
-        }}
-        statusFor={terminalDrawer.statusFor}
-        roomy={isMobile}
-      />
+        <ChangelogModal
+          isOpen={isChangelogOpen}
+          onClose={() => setIsChangelogOpen(false)}
+          currentVersion={extensionVersion}
+        />
 
-      {isCharactersOpen && !officeReadOnly && (
-        <CharactersView phone={isMobile} onClose={closeCharacters} />
-      )}
+        {isMobile && !officeReadOnly && (
+          <MobileMenu
+            open={menu.open}
+            onOpen={menu.show}
+            onClose={menu.close}
+            swipeRef={menu.swipe}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            showConversations={terminalAvailable}
+            onResume={resumeAndFocus}
+            onOpenAgent={mobileShell.openAgent}
+            statusFor={terminalDrawer.statusFor}
+            onSearch={setConversationSearch}
+          />
+        )}
 
-      <SkillsModal readOnly={officeReadOnly} />
+        {/* Every conversation, searched (the sidebar's search field, "See all"). */}
+        <ConversationSearch
+          scope={conversationSearch}
+          onClose={() => setConversationSearch(null)}
+          onResume={(sessionId, directoryPath) => {
+            resumeAndFocus(sessionId, directoryPath);
+            if (isMobile) menu.close();
+          }}
+          onOpenAgent={(agentId) => {
+            if (isMobile) {
+              mobileShell.openAgent(agentId);
+              menu.close();
+            } else {
+              openAgentFromSidebar(agentId);
+            }
+          }}
+          statusFor={terminalDrawer.statusFor}
+          roomy={isMobile}
+        />
 
-      <MonitorModal
-        isOpen={isMonitorOpen}
-        onClose={() => setIsMonitorOpen(false)}
-        readOnly={officeReadOnly}
-      />
+        {isCharactersOpen && !officeReadOnly && (
+          <CharactersView phone={isMobile} initialTab={charactersTab} onClose={closeCharacters} />
+        )}
 
-      <TaskBoardModal
-        isOpen={isTaskBoardOpen}
-        room={taskBoardRoom}
-        onClose={() => setIsTaskBoardOpen(false)}
-        readOnly={officeReadOnly}
-        canLaunchWriter={terminalAvailable && !officeReadOnly}
-        onLaunchWriter={() => {
-          // Like any launch: the writer's terminal opens once the server announces it.
-          setIsTaskBoardOpen(false);
-          terminalDrawer.expectLaunch();
-          transport.send({ type: 'launchTaskWriter' });
-        }}
-        agentOf={(agentId) => {
-          const ch = officeState.characters.get(agentId);
-          if (!ch) return undefined;
-          return {
-            palette: ch.palette,
-            repeat: ch.repeat,
-            label: ch.agentName ?? ch.directoryName ?? `Agent ${agentId}`,
-          };
-        }}
-      />
+        <LaunchBlockedModal
+          blocked={launchBlocked}
+          onClose={() => setLaunchBlocked(null)}
+          agentWearing={(palette) => worn.get(palette)}
+          onOpenAgent={(agentId) => openAgentRef.current(agentId)}
+          onDuplicate={duplicateForDirectory}
+        />
+        <CharactersMadeGlobalNotice onCheck={checkCharacter} />
+        <LaunchRefusedToast />
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        isDebugMode={isDebugMode}
-        onToggleDebugMode={handleToggleDebugMode}
-        alwaysShowOverlay={alwaysShowOverlay}
-        onToggleAlwaysShowOverlay={handleToggleAlwaysShowOverlay}
-        ghostHeadlessAgents={ghostHeadlessAgents}
-        onToggleGhostHeadlessAgents={handleToggleGhostHeadlessAgents}
-        externalAssetDirectories={externalAssetDirectories}
-        watchAllSessions={watchAllSessions}
-        onToggleWatchAllSessions={() => {
-          const newVal = !watchAllSessions;
-          setWatchAllSessions(newVal);
-          transport.send({ type: 'setWatchAllSessions', enabled: newVal });
-        }}
-        hooksInstalled={claudeHooksInstalled}
-        onToggleHooksEnabled={() => {
-          // Toggle the DISPLAYED state (actual install), not the preference: when the two disagree — preference on,
-          // nothing installed while consent is pending — toggling the preference would turn hooks OFF for a user
-          // asking for ON. No optimistic local update either; both backends answer with the truthful hooksStatus this
-          // checkbox renders, so it lands correct instead of flickering when an install fails. The providerId is
-          // ECHOED from that row (never originated here), so nothing sends until the row has arrived.
-          const [rowProviderId] =
-            Object.entries(hooksInstalled).find(([id]) => id === 'claude') ?? [];
-          if (rowProviderId !== undefined) {
-            transport.send({
-              type: 'setHooksEnabled',
-              providerId: rowProviderId,
-              enabled: !claudeHooksInstalled,
-            });
-          }
-        }}
-        showAreas={showAreas}
-        onToggleShowAreas={onToggleShowAreas}
-        showAreasAvailable={areasAvailable}
-        bypassPermissions={bypassPermissions}
-        onToggleBypassPermissions={() => {
-          const newVal = !bypassPermissions;
-          setBypassPermissions(newVal);
-          transport.send({ type: 'setBypassPermissions', enabled: newVal });
-        }}
-        showHostDirectories={showHostDirectories}
-        onToggleShowHostDirectories={() => {
-          const newVal = !showHostDirectories;
-          setShowHostDirectories(newVal);
-          transport.send({ type: 'setShowHostDirectories', enabled: newVal });
-        }}
-        onExportLayout={handleExportLayout}
-        onImportLayout={handleImportLayout}
-      />
+        <SkillsModal readOnly={officeReadOnly} />
 
-      {showMigrationNotice && (
-        <MigrationNotice onDismiss={() => setMigrationNoticeDismissed(true)} />
-      )}
-    </div>
+        <MonitorModal
+          isOpen={isMonitorOpen}
+          onClose={() => setIsMonitorOpen(false)}
+          readOnly={officeReadOnly}
+        />
+
+        <TaskBoardModal
+          isOpen={isTaskBoardOpen}
+          room={taskBoardRoom}
+          onClose={() => setIsTaskBoardOpen(false)}
+          readOnly={officeReadOnly}
+          canLaunchWriter={terminalAvailable && !officeReadOnly}
+          onLaunchWriter={() => {
+            // Like any launch: the writer's terminal opens once the server announces it.
+            setIsTaskBoardOpen(false);
+            terminalDrawer.expectLaunch();
+            transport.send({ type: 'launchTaskWriter' });
+          }}
+          agentOf={(agentId) => {
+            const ch = officeState.characters.get(agentId);
+            if (!ch) return undefined;
+            return {
+              palette: ch.palette,
+              repeat: ch.repeat,
+              label: ch.agentName ?? ch.directoryName ?? `Agent ${agentId}`,
+            };
+          }}
+        />
+
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          onClose={() => setIsSettingsOpen(false)}
+          isDebugMode={isDebugMode}
+          onToggleDebugMode={handleToggleDebugMode}
+          alwaysShowOverlay={alwaysShowOverlay}
+          onToggleAlwaysShowOverlay={handleToggleAlwaysShowOverlay}
+          ghostHeadlessAgents={ghostHeadlessAgents}
+          onToggleGhostHeadlessAgents={handleToggleGhostHeadlessAgents}
+          externalAssetDirectories={externalAssetDirectories}
+          watchAllSessions={watchAllSessions}
+          onToggleWatchAllSessions={() => {
+            const newVal = !watchAllSessions;
+            setWatchAllSessions(newVal);
+            transport.send({ type: 'setWatchAllSessions', enabled: newVal });
+          }}
+          hooksInstalled={claudeHooksInstalled}
+          onToggleHooksEnabled={() => {
+            // Toggle the DISPLAYED state (actual install), not the preference: when the two disagree — preference on,
+            // nothing installed while consent is pending — toggling the preference would turn hooks OFF for a user
+            // asking for ON. No optimistic local update either; both backends answer with the truthful hooksStatus this
+            // checkbox renders, so it lands correct instead of flickering when an install fails. The providerId is
+            // ECHOED from that row (never originated here), so nothing sends until the row has arrived.
+            const [rowProviderId] =
+              Object.entries(hooksInstalled).find(([id]) => id === 'claude') ?? [];
+            if (rowProviderId !== undefined) {
+              transport.send({
+                type: 'setHooksEnabled',
+                providerId: rowProviderId,
+                enabled: !claudeHooksInstalled,
+              });
+            }
+          }}
+          showAreas={showAreas}
+          onToggleShowAreas={onToggleShowAreas}
+          showAreasAvailable={areasAvailable}
+          bypassPermissions={bypassPermissions}
+          onToggleBypassPermissions={() => {
+            const newVal = !bypassPermissions;
+            setBypassPermissions(newVal);
+            transport.send({ type: 'setBypassPermissions', enabled: newVal });
+          }}
+          showHostDirectories={showHostDirectories}
+          onToggleShowHostDirectories={() => {
+            const newVal = !showHostDirectories;
+            setShowHostDirectories(newVal);
+            transport.send({ type: 'setShowHostDirectories', enabled: newVal });
+          }}
+          onExportLayout={handleExportLayout}
+          onImportLayout={handleImportLayout}
+        />
+
+        {showMigrationNotice && (
+          <MigrationNotice onDismiss={() => setMigrationNoticeDismissed(true)} />
+        )}
+      </div>
+    </OfficeCastContext.Provider>
   );
 }
 

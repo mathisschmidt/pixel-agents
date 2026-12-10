@@ -198,23 +198,6 @@
   padding: 12px;
   bottom: calc(var(--dock-h, 92px) + 8px + env(safe-area-inset-bottom, 0px));
 }
-.chv-more-name {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 10px;
-  align-items: center;
-  font-size: 14px;
-  text-transform: uppercase;
-  color: var(--color-text-muted-solid);
-}
-.chv-more-name input {
-  background: var(--color-bg-dark);
-  border: 2px solid var(--color-border);
-  padding: 6px 8px;
-  font-size: 16px;
-  min-width: 0;
-  text-transform: none;
-}
 .chv-more-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
