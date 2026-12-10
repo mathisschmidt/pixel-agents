@@ -16,9 +16,9 @@ branch that builds one removes it from here.
     and given out. Each MCP is either **global** (every agent gets it), for one or more
     **roles** (every character with one of them), or for one or more **characters**.
   - A new MCP is **global** by default; giving it to roles or characters comes after. Global
-    means Claude Code's own: it is added to Claude Code's user-scope MCPs (`claude mcp add
---scope user`), so every Claude session has it, one opened in any terminal outside Pixel
-    Agents too, and Pixel Agents has nothing to pass. The MCPs already in Claude Code's user
+    means Claude Code's own: it is added to Claude Code's user-scope MCPs
+    (`claude mcp add --scope user`), so every Claude session has it, one opened in any
+    terminal outside Pixel Agents too, and Pixel Agents has nothing to pass. The MCPs already in Claude Code's user
     scope show in the tab as global. Narrowing a global MCP to roles or characters takes it
     out of Claude Code's user scope; making one global again puts it back. Writing Claude
     Code's config asks first, like the hooks.
