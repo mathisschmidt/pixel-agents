@@ -15,6 +15,14 @@ branch that builds one removes it from here.
     lists every MCP the agents could use, each with its light, and is where one is created
     and given out. Each MCP is either **global** (every agent gets it), for one or more
     **roles** (every character with one of them), or for one or more **characters**.
-  - An agent gets, when it starts or wakes, the global MCPs, those of its character's roles
-    and those of its character: passed at launch, so it uses exactly those (Claude Code:
-    `--mcp-config` with `--strict-mcp-config`). A running agent keeps what it started with.
+  - A new MCP is **global** by default; giving it to roles or characters comes after. Global
+    means Claude Code's own: it is added to Claude Code's user-scope MCPs (`claude mcp add
+--scope user`), so every Claude session has it, one opened in any terminal outside Pixel
+    Agents too, and Pixel Agents has nothing to pass. The MCPs already in Claude Code's user
+    scope show in the tab as global. Narrowing a global MCP to roles or characters takes it
+    out of Claude Code's user scope; making one global again puts it back. Writing Claude
+    Code's config asks first, like the hooks.
+  - An MCP for roles or characters is passed at launch, when an agent starts or wakes: those
+    of its character's roles and those of its character (Claude Code: `--mcp-config`, on top
+    of the user-scope ones, so never `--strict-mcp-config`). A running agent keeps what it
+    started with.
