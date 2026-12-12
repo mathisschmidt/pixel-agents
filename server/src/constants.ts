@@ -324,3 +324,6 @@ export const MCP_PROTOCOL_VERSION = '2025-06-18';
 
 /** How often a plan quota that must be asked for (Copilot) is read. */
 export const USAGE_POLL_INTERVAL_MS = 5 * 60 * 1000;
+
+/** A terminal that ends sooner than this after starting has its last screen logged. */
+export const TERMINAL_EARLY_EXIT_MS = 15_000;

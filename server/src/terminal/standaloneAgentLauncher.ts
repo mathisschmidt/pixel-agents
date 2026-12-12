@@ -14,6 +14,7 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { stripVTControlCharacters } from 'util';
 
 import type { HookProvider, LaunchBrief } from '../../../core/src/provider.js';
 import type { PersistedAgent } from '../../../core/src/schemas.js';
@@ -21,7 +22,7 @@ import { restoredAgentInit } from '../agentPersistence.js';
 import type { AgentRuntime } from '../agentRuntime.js';
 import { createAgentState } from '../agentState.js';
 import type { AgentStateStore } from '../agentStateStore.js';
-import { JSONL_POLL_INTERVAL_MS } from '../constants.js';
+import { JSONL_POLL_INTERVAL_MS, TERMINAL_EARLY_EXIT_MS } from '../constants.js';
 import { clearContextUsage } from '../contextUsage.js';
 import { transcriptFile } from '../conversations.js';
 import { directoryAt } from '../directories.js';
@@ -295,11 +296,15 @@ function admitTerminalAgent(
 
   // The terminal closing is this surface's equivalent of VS Code's
   // "terminal closed -> clean up orphan" pass in fileWatcher.
+  const startedAt = Date.now();
   session.onExit((exit) => {
     // A woken agent runs in a newer terminal: this one's end is old news.
     const current = deps.ptyManager.get(id);
     if (current && current !== session) return;
     console.log(`[Pixel Agents] Terminal: Agent ${id} - exited (code ${exit.exitCode})`);
+    if (Date.now() - startedAt < TERMINAL_EARLY_EXIT_MS && !store.get(id)?.asleep) {
+      void logLastOutput(id, session);
+    }
     store.broadcast({ type: 'terminalSessionClosed', agentId: id, exitCode: exit.exitCode });
     // A sleeping agent's process was ended on purpose: the agent stays.
     if (store.has(id) && !store.get(id)?.asleep) {
@@ -309,6 +314,14 @@ function admitTerminalAgent(
   });
 
   startJsonlPoll(deps, id, agent);
+}
+
+/** A CLI that dies at once (not installed, an unknown flag) takes its error with the drawer
+ *  tab: put what it last showed in the server's log. */
+async function logLastOutput(id: number, session: TerminalSession): Promise<void> {
+  const { data } = await session.replay();
+  const text = stripVTControlCharacters(data.replace(/\x1b\[\d*C/g, ' ')).trim();
+  console.warn(`[Pixel Agents] Terminal: Agent ${id} - stopped right after starting:\n${text}`);
 }
 
 /**
