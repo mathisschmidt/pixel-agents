@@ -17,12 +17,18 @@ import {
   usageBarView,
 } from './usageBarView.js';
 
-type BarId = 'weekly' | 'fiveHour';
+type BarId = 'weekly' | 'fiveHour' | 'monthly';
 
 /** Fill colour per bar and level. The two bars differ all the way down,
  *  like a game's health and stamina: weekly green → yellow → red, 5-hour
  *  blue → purple → red (yellow at half would make them look alike). */
 const FILL: Record<BarId, Record<UsageBarView['level'], string>> = {
+  monthly: {
+    ok: 'var(--color-status-success)',
+    warn: CONTEXT_GAUGE_COLOR_YELLOW,
+    low: 'var(--color-danger)',
+    unknown: 'transparent',
+  },
   weekly: {
     ok: 'var(--color-status-success)',
     warn: CONTEXT_GAUGE_COLOR_YELLOW,
@@ -37,13 +43,19 @@ const FILL: Record<BarId, Record<UsageBarView['level'], string>> = {
   },
 };
 /** Each bar's name, before its reset time on hover. */
-const BAR_NAME: Record<BarId, string> = { weekly: 'Weekly', fiveHour: '5-hour' };
+const BAR_NAME: Record<BarId, string> = {
+  weekly: 'Weekly',
+  fiveHour: '5-hour',
+  monthly: 'Monthly',
+};
 
 interface UsageBarsProps {
   /** The last usageLimits for the provider; undefined until the server sends it. */
   limits: UsageLimits | undefined;
   /** Whose plan it is, for people (usageBridgeStatus.providerName). */
   providerName: string;
+  /** A plan metered by the month: one monthly bar (usageBridgeStatus.monthly). */
+  monthly?: boolean;
   /** Phone: below the safe area, beside the menu button. */
   mobile: boolean;
 }
@@ -97,7 +109,7 @@ function BarRow({ id, view, showReset }: { id: BarId; view: UsageBarView; showRe
  * right of it. On a phone a tap does it instead (a tap elsewhere undoes it),
  * with the reset times below the bars, where the narrow screen has room.
  */
-export function UsageBars({ limits, providerName, mobile }: UsageBarsProps) {
+export function UsageBars({ limits, providerName, monthly, mobile }: UsageBarsProps) {
   const now = useNow(USAGE_BAR_TICK_MS);
   const [active, setActive] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -110,8 +122,12 @@ export function UsageBars({ limits, providerName, mobile }: UsageBarsProps) {
     document.addEventListener('pointerdown', close, true);
     return () => document.removeEventListener('pointerdown', close, true);
   }, [mobile, active]);
-  const weekly = usageBarView(limits?.sevenDay, now);
-  const fiveHour = usageBarView(limits?.fiveHour, now);
+  const bars: { id: BarId; view: UsageBarView }[] = monthly
+    ? [{ id: 'monthly', view: usageBarView(limits?.monthly, now) }]
+    : [
+        { id: 'weekly', view: usageBarView(limits?.sevenDay, now) },
+        { id: 'fiveHour', view: usageBarView(limits?.fiveHour, now) },
+      ];
   // Reset times: right of each bar on a desktop, below the bars on a phone.
   const showResetBeside = active && !mobile;
 
@@ -121,22 +137,26 @@ export function UsageBars({ limits, providerName, mobile }: UsageBarsProps) {
       className={`absolute z-10 flex items-center gap-8 cursor-default ${mobile ? 'mobile-safe-top' : 'top-8'}`}
       style={{ left: USAGE_BARS_LEFT_PX }}
       title={freshnessLabel(limits?.updatedAt, now, providerName)}
-      aria-label={`${providerName} usage. Weekly: ${weekly.percent} left, ${weekly.reset}. 5-hour: ${fiveHour.percent} left, ${fiveHour.reset}.`}
+      aria-label={`${providerName} usage. ${bars
+        .map(({ id, view }) => `${BAR_NAME[id]}: ${view.percent} left, ${view.reset}.`)
+        .join(' ')}`}
       // A phone's tap also fires the emulated mouseenter, which would cancel
       // the click's toggle, so there only the tap counts.
       onMouseEnter={mobile ? undefined : () => setActive(true)}
       onMouseLeave={mobile ? undefined : () => setActive(false)}
       onClick={mobile ? () => setActive((a) => !a) : undefined}
     >
-      <PixelHeart periodSec={active ? heartBeatPeriodSec(weekly.remaining) : null} />
+      <PixelHeart periodSec={active ? heartBeatPeriodSec(bars[0].view.remaining) : null} />
       <div className="flex flex-col gap-2">
-        <BarRow id="weekly" view={weekly} showReset={showResetBeside} />
-        <BarRow id="fiveHour" view={fiveHour} showReset={showResetBeside} />
+        {bars.map((bar) => (
+          <BarRow key={bar.id} {...bar} showReset={showResetBeside} />
+        ))}
       </div>
       {active && mobile && (
         <div className="absolute top-full left-0 mt-6 flex flex-col gap-4 pointer-events-none">
-          <ResetLabel id="weekly" view={weekly} />
-          <ResetLabel id="fiveHour" view={fiveHour} />
+          {bars.map((bar) => (
+            <ResetLabel key={bar.id} {...bar} />
+          ))}
         </div>
       )}
     </div>

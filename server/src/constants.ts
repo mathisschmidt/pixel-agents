@@ -321,3 +321,6 @@ export const MCP_SERVERS_FILE_NAME = 'mcp-servers.json';
 export const MCP_BUNDLES_DIR_NAME = 'mcp-bundles';
 /** The MCP protocol version a check speaks. */
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
+
+/** How often a plan quota that must be asked for (Copilot) is read. */
+export const USAGE_POLL_INTERVAL_MS = 5 * 60 * 1000;

@@ -747,6 +747,7 @@ function App() {
             <UsageBars
               limits={usage.limits}
               providerName={usage.status.providerName}
+              monthly={usage.status.monthly}
               mobile={isMobile}
             />
           )}

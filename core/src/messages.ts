@@ -446,6 +446,7 @@ export interface UsageBridgeStatus {
   providerId: string;
   providerName: string;
   installed: boolean;
+  monthly?: boolean;
   disclosure: string;
   error?: string;
 }
@@ -455,6 +456,7 @@ export interface UsageLimits {
   providerId: string;
   fiveHour?: UsageWindow;
   sevenDay?: UsageWindow;
+  monthly?: UsageWindow;
   updatedAt?: number;
 }
 

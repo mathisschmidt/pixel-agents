@@ -867,6 +867,9 @@ components:
           description: Its name for people (HookProvider.displayName), whose plan the bars show.
         installed:
           type: boolean
+        monthly:
+          type: boolean
+          description: The plan is metered by the month, one bar instead of weekly and 5-hour.
         disclosure:
           type: string
           description: >-
@@ -896,6 +899,8 @@ components:
         fiveHour:
           $ref: '#/components/schemas/UsageWindow'
         sevenDay:
+          $ref: '#/components/schemas/UsageWindow'
+        monthly:
           $ref: '#/components/schemas/UsageWindow'
         updatedAt:
           type: number

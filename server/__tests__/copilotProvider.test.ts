@@ -7,6 +7,7 @@ import { AgentStateStore } from '../src/agentStateStore.js';
 import { HookEventHandler } from '../src/hookEventHandler.js';
 import { copilotProvider } from '../src/providers/hook/copilot/copilot.js';
 import { copilotHooksFile } from '../src/providers/hook/copilot/copilotHooks.js';
+import { normalizeCopilotQuota } from '../src/providers/hook/copilot/copilotUsage.js';
 import { hookProviders, selectHookProvider } from '../src/providers/index.js';
 import { SessionRouter } from '../src/sessionRouter.js';
 import type { AgentState } from '../src/types.js';
@@ -277,6 +278,25 @@ describe('copilot session files', () => {
       },
     });
     expect(copilotProvider.sessionFiles!.usageRecord({ type: 'assistant.message' })).toBeNull();
+  });
+});
+
+describe('copilot quota', () => {
+  const chat = { hasQuota: true, remainingPercentage: 99, resetDate: '2027-01-01T00:00:00Z' };
+
+  it('reads the metered budget as a monthly window, and nothing when there is none', () => {
+    const premium = { hasQuota: false, remainingPercentage: 0 };
+    expect(
+      normalizeCopilotQuota({ quotaSnapshots: { premium_interactions: premium, chat } }),
+    ).toEqual({
+      monthly: { usedPercentage: 1, resetsAt: Date.parse('2027-01-01T00:00:00Z') / 1000 },
+    });
+    expect(
+      normalizeCopilotQuota({
+        quotaSnapshots: { chat: { ...chat, isUnlimitedEntitlement: true } },
+      }),
+    ).toBeNull();
+    expect(normalizeCopilotQuota(null)).toBeNull();
   });
 });
 

@@ -37,6 +37,7 @@ import {
   TERMINAL_DISABLED_BY_FLAG_REASON,
   WILDCARD_HOSTNAMES,
 } from './constants.js';
+import { USAGE_POLL_INTERVAL_MS } from './constants.js';
 import { dataDir, resolveDataDir } from './dataDir.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { hostDirectory } from './hostDirectory.js';
@@ -72,6 +73,7 @@ import {
   sleepForShutdown,
 } from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
+import { pollUsage } from './usageLimits.js';
 import { isLoopbackHost, normalizeHostname } from './wsAuth.js';
 
 // ── Argument parsing ──────────────────────────────────────────
@@ -222,7 +224,7 @@ Options:
                         or when pressed (default: ${DEFAULT_SLEEP_AFTER_MINUTES}; 0 = never)
   --provider <id>       The coding CLI the office runs its agents on: claude
                         (default) or copilot (GitHub Copilot CLI: no
-                        Teammates or usage bars)
+                        Teammates)
   --help                Show this help message`);
       process.exit(0);
     }
@@ -578,6 +580,10 @@ async function main(): Promise<void> {
     // An installed usage bridge runs the script from ~/.pixel-agents/hooks/:
     // bring it up to this version's copy.
     for (const provider of hookProviders) provider.usageBridge?.refreshScript(packageRoot);
+    const askUsage = () =>
+      void pollUsage(activeProvider, (message) => store.broadcast({ ...message }));
+    askUsage();
+    setInterval(askUsage, USAGE_POLL_INTERVAL_MS).unref();
 
     // Sync runtime refs with persisted settings BEFORE first scan tick. The
     // runtime's single hooksEnabled ref follows the Claude provider until the

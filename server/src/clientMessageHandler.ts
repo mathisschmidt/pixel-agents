@@ -62,7 +62,7 @@ import {
   wakeAgent,
 } from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
-import { applyUsageBridgeChoice, usageSnapshotMessages } from './usageLimits.js';
+import { applyUsageBridgeChoice, pollUsage, usageSnapshotMessages } from './usageLimits.js';
 
 type WsSend = (message: Record<string, unknown>) => void;
 
@@ -526,6 +526,7 @@ export function handleClientMessage(
       void applyUsageBridgeChoice(provider, ctx.packageRoot, msg.enabled).then((status) => {
         if (status.error) send({ ...status });
         else store.broadcast({ ...status });
+        void pollUsage(provider, (message) => store.broadcast({ ...message }));
       });
       break;
     }

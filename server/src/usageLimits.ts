@@ -56,12 +56,13 @@ function parseStored(raw: unknown): Record<string, StoredUsage> {
   if (!isRecord(raw)) return out;
   for (const [id, entry] of Object.entries(raw)) {
     if (!isRecord(entry)) continue;
-    const { fiveHour, sevenDay, updatedAt } = entry;
+    const { fiveHour, sevenDay, monthly, updatedAt } = entry;
     if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) continue;
     out[id] = {
       updatedAt,
       ...(isWindow(fiveHour) ? { fiveHour } : {}),
       ...(isWindow(sevenDay) ? { sevenDay } : {}),
+      ...(isWindow(monthly) ? { monthly } : {}),
     };
   }
   return out;
@@ -99,6 +100,7 @@ export function recordUsageReport(
   const next: StoredUsage = {
     ...(prev?.fiveHour ? { fiveHour: prev.fiveHour } : {}),
     ...(prev?.sevenDay ? { sevenDay: prev.sevenDay } : {}),
+    ...(prev?.monthly ? { monthly: prev.monthly } : {}),
     ...limits,
     updatedAt: now,
   };
@@ -114,6 +116,23 @@ export function recordUsageReport(
     console.error('[Pixel Agents] Could not save usage limits:', err);
   }
   return true;
+}
+
+/** Ask a provider that must be asked (`poll`) for its usage, and tell the office when it moved.
+ *  Never rejects: a CLI that fails to answer leaves the last report up. */
+export async function pollUsage(
+  provider: HookProvider,
+  broadcast: (message: UsageLimits) => void,
+): Promise<void> {
+  const bridge = provider.usageBridge;
+  if (!bridge?.poll || !bridge.isInstalled()) return;
+  try {
+    if (recordUsageReport(provider, await bridge.poll())) {
+      broadcast(usageLimitsMessage(provider.id));
+    }
+  } catch (err) {
+    console.error('[Pixel Agents] Could not read the plan usage:', err);
+  }
 }
 
 /** The `usageLimits` message for a provider (no windows when none is known). */
@@ -133,6 +152,7 @@ export function usageBridgeStatusMessage(
     providerName: provider.displayName,
     installed: provider.usageBridge?.isInstalled() ?? false,
     disclosure: provider.usageBridge?.disclosure ?? '',
+    ...(provider.usageBridge?.monthly ? { monthly: true } : {}),
     ...(error ? { error } : {}),
   };
 }

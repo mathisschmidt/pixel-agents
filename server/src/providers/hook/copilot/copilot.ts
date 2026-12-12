@@ -13,6 +13,7 @@ import {
   uninstallCopilotHooks,
 } from './copilotHooks.js';
 import { copilotUserMcps } from './copilotMcp.js';
+import { copilotUsageBridge } from './copilotUsage.js';
 import {
   copilotConversationTitle,
   copilotSessionFiles,
@@ -23,7 +24,7 @@ import {
 /**
  * GitHub Copilot CLI as a hook provider. What an agent shows (status, tools, Done) comes from
  * hooks; its session folder gives conversations, context and tokens (see sessions.ts). What
- * Copilot has no equivalent of (Teammates, plan usage windows) is left out, not faked. Its tool
+ * Copilot has no equivalent of (Teammates) is left out, not faked. Its tool
  * names are its runtime's: bash, view, edit, grep...
  */
 
@@ -205,4 +206,5 @@ export const copilotProvider: HookProvider = {
   conversationTitle: copilotConversationTitle,
   deleteConversation: deleteCopilotConversation,
   userMcps: copilotUserMcps,
+  usageBridge: copilotUsageBridge,
 };

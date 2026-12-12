@@ -77,6 +77,8 @@ export type AgentEvent =
 export interface ReportedUsage {
   fiveHour?: UsageWindow;
   sevenDay?: UsageWindow;
+  /** A plan metered by the month (Copilot's). */
+  monthly?: UsageWindow;
 }
 
 /** One session's context as the CLI itself measures it (Claude: the status
@@ -135,6 +137,11 @@ export interface UsageBridge {
   /** What installing writes, what data moves, how to undo it — shown before
    *  the user confirms (paragraphs split on blank lines). */
   readonly disclosure: string;
+  /** The plan is metered by the month: one monthly bar, not the weekly and 5-hour ones. */
+  readonly monthly?: boolean;
+  /** For a CLI that reports nothing by itself: ask it now. The server calls this every few
+   *  minutes while installed and takes the answer as a report. */
+  poll?(): Promise<unknown>;
   /** Whether the bridge is installed in the CLI's settings. */
   isInstalled(): boolean;
   /** Copy the bridge script from `packageRoot` (the extension / npm package
