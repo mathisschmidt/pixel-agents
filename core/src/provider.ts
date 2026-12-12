@@ -164,6 +164,21 @@ export interface LaunchBrief {
   allowedCommands?: string[];
 }
 
+/** Where a CLI files its sessions, when it is not `<sessionDir>/<sessionId>.jsonl`. */
+export interface SessionFiles {
+  /** A session's transcript under one of getSessionDirs. */
+  file(sessionDir: string, sessionId: string): string;
+  /** The session a transcript belongs to. */
+  sessionId(file: string): string;
+  /** Every transcript of the sessions run in this directory. */
+  list(directoryPath: string): string[];
+  /** Where sessions have run, for the Directory suggestions. */
+  recentDirectories(): { cwd: string; lastActive: number }[];
+  /** One transcript record as the token and context readers take it
+   *  (`{ timestamp, isSidechain, message: { id, model, usage } }`), null when it has no usage. */
+  usageRecord(record: unknown): unknown;
+}
+
 // ── Hook-based Provider (CLIs with hooks APIs) ────────────────
 
 export interface HookProvider {
@@ -206,10 +221,6 @@ export interface HookProvider {
    *  The provider classifies tools as read-like or write-like; the webview renders
    *  the animation. Allows new providers to override without webview edits. */
   readonly readingTools: ReadonlySet<string>;
-  /** The CLI names its own sessions: a launch cannot hand it an id. The agent the office
-   *  launched takes the id its first SessionStart reports (matched by its cwd), instead of
-   *  the one the office minted. A resume still names the session it continues. */
-  readonly assignsOwnSessionId?: boolean;
   /** Terminal name prefix used when launching this CLI. Used by the extension to
    *  match VS Code terminals to agents for heuristic adoption. */
   readonly terminalNamePrefix?: string;
@@ -223,6 +234,10 @@ export interface HookProvider {
   contextWindowForModel?(model: string | undefined): number | undefined;
 
   // ── Optional file fallback (heuristic mode) ──
+
+  /** Set when sessions are not filed as Claude's are. Such a transcript only feeds
+   *  conversations, context and tokens: the CLI's status comes from its hooks. */
+  readonly sessionFiles?: SessionFiles;
 
   /** Session directories to scan. Undefined = no file fallback. */
   getSessionDirs?(workspacePath: string): string[];

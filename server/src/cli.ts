@@ -221,8 +221,8 @@ Options:
                         process ends, its session stays, and it wakes for a task
                         or when pressed (default: ${DEFAULT_SLEEP_AFTER_MINUTES}; 0 = never)
   --provider <id>       The coding CLI the office runs its agents on: claude
-                        (default) or copilot (GitHub Copilot CLI: status from
-                        hooks alone; no Teammates, skills, MCP list or usage bars)
+                        (default) or copilot (GitHub Copilot CLI: no
+                        Teammates or usage bars)
   --help                Show this help message`);
       process.exit(0);
     }

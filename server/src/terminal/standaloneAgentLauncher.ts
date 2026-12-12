@@ -23,6 +23,7 @@ import { createAgentState } from '../agentState.js';
 import type { AgentStateStore } from '../agentStateStore.js';
 import { JSONL_POLL_INTERVAL_MS } from '../constants.js';
 import { clearContextUsage } from '../contextUsage.js';
+import { transcriptFile } from '../conversations.js';
 import { directoryAt } from '../directories.js';
 import { startFileWatching } from '../fileWatcher.js';
 import { directoryNameFor, hostDirectory } from '../hostDirectory.js';
@@ -98,7 +99,7 @@ export function launchStandaloneAgent(
   }
   // A resumed session's transcript is wherever the CLI filed it (under the
   // Directory's resolved path, when it was reached through a symlink).
-  const jsonlFile = options.resume?.transcript ?? path.join(dirs[0], `${sessionId}.jsonl`);
+  const jsonlFile = options.resume?.transcript ?? transcriptFile(provider, dirs[0], sessionId);
   const projectDir = path.dirname(jsonlFile);
 
   // The Directory launched into, if the cwd is one: its name and its own characters.
@@ -484,8 +485,8 @@ export function resetAgentSession(
   clearAgentActivity(agent, id, store, runtime.permissionTimers);
   agent.turnActive = false;
   agent.sessionId = sessionId;
-  agent.projectDir = dir;
-  agent.jsonlFile = path.join(dir, `${sessionId}.jsonl`);
+  agent.jsonlFile = transcriptFile(provider, dir, sessionId);
+  agent.projectDir = path.dirname(agent.jsonlFile);
   agent.fileOffset = 0;
   agent.lineBuffer = '';
   agent.asleep = false;

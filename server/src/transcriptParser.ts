@@ -129,6 +129,12 @@ export function processTranscriptLine(
   agent.linesProcessed++;
   try {
     const record = JSON.parse(line);
+    // A CLI with its own transcript format: only its usage is read (hooks say the rest).
+    if (hookProvider?.sessionFiles) {
+      const usage = hookProvider.sessionFiles.usageRecord(record);
+      if (usage) updateContextUsage(agentId, agent, agents, usage, hookProvider);
+      return;
+    }
     // Background agents' completion notices, as the provider reads them.
     const spawnNotices = hookProvider?.team?.readSpawnNotices?.(record) ?? null;
 

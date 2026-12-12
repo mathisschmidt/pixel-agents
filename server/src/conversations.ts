@@ -44,6 +44,14 @@ function sessionDirsFor(provider: HookProvider, directoryPath: string): string[]
   return provider.getSessionDirs?.(directoryPath) ?? [];
 }
 
+/** Where a session's transcript is (or will be) under one of the provider's session dirs. */
+export function transcriptFile(provider: HookProvider, dir: string, sessionId: string): string {
+  return (
+    provider.sessionFiles?.file(dir, sessionId) ??
+    path.join(dir, `${sessionId}${transcriptSuffix(provider.sessionFilePattern)}`)
+  );
+}
+
 /** A session's transcript in the Directory at `directoryPath`, if it exists.
  *  The provider's `sessionFilePattern` names transcripts: `*` is the session id. */
 export function findTranscript(
@@ -51,9 +59,8 @@ export function findTranscript(
   directoryPath: string,
   sessionId: string,
 ): string | undefined {
-  const suffix = transcriptSuffix(provider.sessionFilePattern);
   return sessionDirsFor(provider, directoryPath)
-    .map((dir) => path.join(dir, `${sessionId}${suffix}`))
+    .map((dir) => transcriptFile(provider, dir, sessionId))
     .find((file) => fs.existsSync(file));
 }
 
@@ -173,9 +180,10 @@ export function directoryTranscripts(
   provider: HookProvider,
 ): TranscriptFile[] {
   const suffix = transcriptSuffix(provider.sessionFilePattern);
-  return sessionDirsFor(provider, directory.path)
-    .flatMap((dir) => transcriptsIn(dir, suffix))
-    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const files =
+    provider.sessionFiles?.list(directory.path) ??
+    sessionDirsFor(provider, directory.path).flatMap((dir) => transcriptsIn(dir, suffix));
+  return files.flatMap(statTranscript).sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
 /** A transcript as a listed conversation, or null when it has no title (a
@@ -185,7 +193,9 @@ function conversationOf(
   provider: HookProvider,
   live: ReadonlyMap<string, LiveSession>,
 ): Conversation | null {
-  const sessionId = path.basename(file.path, transcriptSuffix(provider.sessionFilePattern));
+  const sessionId =
+    provider.sessionFiles?.sessionId(file.path) ??
+    path.basename(file.path, transcriptSuffix(provider.sessionFilePattern));
   const running = live.get(sessionId);
   const title = cachedTitle(provider, file) ?? (running && NEW_CONVERSATION_TITLE);
   if (!title) return null;
@@ -323,23 +333,22 @@ export function searchConversations(
 }
 
 /** A project dir's transcripts: its files ending in `suffix`. */
-function transcriptsIn(projectDir: string, suffix: string): TranscriptFile[] {
-  let names: string[];
+function transcriptsIn(projectDir: string, suffix: string): string[] {
   try {
-    names = fs.readdirSync(projectDir);
+    return fs
+      .readdirSync(projectDir)
+      .filter((name) => name.endsWith(suffix))
+      .map((name) => path.join(projectDir, name));
   } catch {
     return [];
   }
-  const files: TranscriptFile[] = [];
-  for (const name of names) {
-    if (!name.endsWith(suffix)) continue;
-    const file = path.join(projectDir, name);
-    try {
-      const stat = fs.statSync(file);
-      if (stat.isFile()) files.push({ path: file, size: stat.size, mtimeMs: stat.mtimeMs });
-    } catch {
-      // Gone between the listing and the stat.
-    }
+}
+
+function statTranscript(file: string): TranscriptFile[] {
+  try {
+    const stat = fs.statSync(file);
+    return stat.isFile() ? [{ path: file, size: stat.size, mtimeMs: stat.mtimeMs }] : [];
+  } catch {
+    return []; // Gone between the listing and the stat.
   }
-  return files;
 }

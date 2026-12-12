@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AgentStateStore } from '../src/agentStateStore.js';
 import { HookEventHandler } from '../src/hookEventHandler.js';
-import { claudeProvider } from '../src/providers/hook/claude/claude.js';
 import { copilotProvider } from '../src/providers/hook/copilot/copilot.js';
 import { copilotHooksFile } from '../src/providers/hook/copilot/copilotHooks.js';
 import { hookProviders, selectHookProvider } from '../src/providers/index.js';
@@ -93,8 +92,8 @@ describe('copilot normalizeHookEvent', () => {
 describe('copilot buildLaunchCommand', () => {
   const build = copilotProvider.buildLaunchCommand!;
 
-  it('names no id for a new session (Copilot names it) and resumes by id', () => {
-    expect(build('id-1', '/w').args).toEqual([]);
+  it('names a new session’s id and resumes by id', () => {
+    expect(build('id-1', '/w').args).toEqual(['--session-id=id-1']);
     expect(build('id-1', '/w', { resume: true }).args).toEqual(['--resume=id-1']);
     expect(build('id-1', '/w').command).toBe('copilot');
   });
@@ -102,13 +101,21 @@ describe('copilot buildLaunchCommand', () => {
   it('carries permissions, the MCP file and the first prompt; the brief becomes the prompt', () => {
     expect(
       build('id-1', '/w', { bypassPermissions: true, mcpConfig: '/m.json', prompt: 'do it' }).args,
-    ).toEqual(['--allow-all-tools', '--additional-mcp-config', '@/m.json', '-i', 'do it']);
+    ).toEqual([
+      '--session-id=id-1',
+      '--allow-all-tools',
+      '--additional-mcp-config',
+      '@/m.json',
+      '-i',
+      'do it',
+    ]);
     expect(
       build('id-1', '/w', {
         brief: { instructions: 'be brief', allowedCommands: ['tasks add'] },
         prompt: 'go',
       }).args,
-    ).toEqual(['--allow-tool', 'shell(tasks add)', '-i', 'be brief\n\ngo']);
+    ).toEqual(['--session-id=id-1', '--allow-tool', 'shell(tasks add:*)', '-i', 'be brief\n\ngo']);
+    expect(build('id-1', '/w', { skillsDir: '/skills' }).args).toContain('--plugin-dir');
   });
 });
 
@@ -167,7 +174,7 @@ describe('copilot hooks file', () => {
   });
 });
 
-describe('a CLI that names its own sessions', () => {
+describe('copilot hooks in the office', () => {
   const agent = (over: Partial<AgentState>): AgentState =>
     ({
       id: 1,
@@ -188,32 +195,12 @@ describe('a CLI that names its own sessions', () => {
       ...over,
     }) as AgentState;
 
-  const setup = (provider = copilotProvider) => {
+  const setup = () => {
     const store = new AgentStateStore();
     const router = new SessionRouter();
-    const handler = new HookEventHandler(store, new Map(), new Map(), provider, router);
-    return { store, router, handler };
+    const handler = new HookEventHandler(store, new Map(), new Map(), copilotProvider, router);
+    return { store, handler };
   };
-
-  it('takes the id its first SessionStart reports, then follows that session', () => {
-    const { store, router, handler } = setup();
-    store.set(1, agent({}));
-    handler.handleEvent('copilot', {
-      hook_event_name: 'sessionStart',
-      session_id: 'chosen-by-copilot',
-      cwd: '/work/app',
-    });
-    expect(store.get(1)!.sessionId).toBe('chosen-by-copilot');
-    expect(router.resolve('chosen-by-copilot')).toBe(1);
-
-    handler.handleEvent('copilot', {
-      hook_event_name: 'preToolUse',
-      session_id: 'chosen-by-copilot',
-      toolName: 'bash',
-      toolArgs: { command: 'ls' },
-    });
-    expect(store.get(1)!.currentHookToolName).toBe('bash');
-  });
 
   it('removes a sub-agent character when its task call ends, not at the end of the turn', () => {
     const { store, handler } = setup();
@@ -233,26 +220,63 @@ describe('a CLI that names its own sessions', () => {
     expect(sent).toContainEqual({ type: 'subagentClear', id: 1, parentToolId: 'call_1' });
   });
 
-  it('leaves an agent in another directory, an asleep one and a Claude office alone', () => {
+  it('ignores the hooks of another CLI', () => {
     const { store, handler } = setup();
-    store.set(1, agent({ cwd: '/elsewhere' }));
-    store.set(2, agent({ id: 2, sessionId: 'asleep', asleep: true }));
-    handler.handleEvent('copilot', {
-      hook_event_name: 'sessionStart',
-      session_id: 'chosen',
-      cwd: '/work/app',
+    store.set(1, agent({ sessionId: 's' }));
+    handler.handleEvent('claude', {
+      hook_event_name: 'preToolUse',
+      session_id: 's',
+      toolName: 'bash',
     });
-    expect(store.get(1)!.sessionId).toBe('minted-by-the-office');
-    expect(store.get(2)!.sessionId).toBe('asleep');
+    expect(store.get(1)!.hookDelivered).toBe(false);
+  });
+});
 
-    const claude = setup(claudeProvider);
-    claude.store.set(1, agent({}));
-    claude.handler.handleEvent('claude', {
-      hook_event_name: 'SessionStart',
-      session_id: 'other',
-      cwd: '/work/app',
+describe('copilot session files', () => {
+  const id = '2f59d569-4e9c-4c6a-8ac6-61cae6459eac';
+  let home: string;
+  let saved: string | undefined;
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'pxl-copilot-sessions-'));
+    saved = process.env.COPILOT_HOME;
+    process.env.COPILOT_HOME = home;
+    const dir = path.join(home, 'session-state', id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'workspace.yaml'), "cwd: /work/app\nname: 'Say ''hi'''\n");
+    fs.writeFileSync(path.join(dir, 'events.jsonl'), '{}\n');
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.COPILOT_HOME;
+    else process.env.COPILOT_HOME = saved;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it('lists, titles and deletes the sessions of a directory', () => {
+    const files = copilotProvider.sessionFiles!;
+    const [file] = files.list('/work/app');
+    expect(files.sessionId(file)).toBe(id);
+    expect(files.list('/elsewhere')).toEqual([]);
+    expect(copilotProvider.conversationTitle!(file)).toBe("Say 'hi'");
+    expect(() =>
+      copilotProvider.deleteConversation!(path.join(home, 'x', 'events.jsonl')),
+    ).toThrow();
+    copilotProvider.deleteConversation!(file);
+    expect(fs.existsSync(path.dirname(file))).toBe(false);
+  });
+
+  it('reads a model call’s tokens, cached ones apart', () => {
+    const record = copilotProvider.sessionFiles!.usageRecord({
+      type: 'session.usage_record',
+      data: { usage: { model: 'm', inputTokens: 100, cacheReadTokens: 60, outputTokens: 5 } },
     });
-    expect(claude.store.get(1)!.sessionId).toBe('minted-by-the-office');
+    expect(record).toMatchObject({
+      isSidechain: false,
+      message: {
+        usage: { input_tokens: 40, cache_read_input_tokens: 60, output_tokens: 5 },
+      },
+    });
+    expect(copilotProvider.sessionFiles!.usageRecord({ type: 'assistant.message' })).toBeNull();
   });
 });
 

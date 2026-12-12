@@ -21,6 +21,7 @@ import { dataDir } from './dataDir.js';
 import { createHttpServer } from './httpServer.js';
 import type { McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
+import { launchProvider } from './providers/index.js';
 import type { ServerConfig, StandaloneAccess } from './serverConfig.js';
 import { isServerConfig, isServerTarget, sameStandaloneAccess } from './serverConfig.js';
 import { loadOrCreateStandaloneToken } from './serverToken.js';
@@ -98,6 +99,7 @@ export class PixelAgentsServer {
           host,
           allowedHosts: normalizedAllowedHosts(options?.allowedHosts ?? []),
           dataDir: dataDir(),
+          provider: launchProvider().id,
         };
 
     // Capability-based reuse: an embedded (VS Code) caller only reuses another

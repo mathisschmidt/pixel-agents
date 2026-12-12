@@ -262,6 +262,7 @@ describe('PixelAgentsServer', () => {
       host: '127.0.0.1',
       allowedHosts: ['a.example', 'b.example'],
       dataDir: path.join(os.homedir(), '.pixel-agents'),
+      provider: 'claude',
     });
   });
 

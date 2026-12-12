@@ -104,7 +104,8 @@ export class AgentMonitor {
         contextTokens: agent.contextReported ? agent.contextTokens : undefined,
         maxContextTokens: agent.contextReported ? agent.maxContextTokens : undefined,
         tokens: agent.jsonlFile
-          ? (transcriptTokens(agent.jsonlFile, budget)?.totals ?? NO_TOKENS)
+          ? (transcriptTokens(agent.jsonlFile, budget, this.provider.sessionFiles?.usageRecord)
+              ?.totals ?? NO_TOKENS)
           : NO_TOKENS,
       });
     }
@@ -157,7 +158,7 @@ export class AgentMonitor {
       let tokens: TokenTotals = NO_TOKENS;
       let tokensToday: TokenTotals = NO_TOKENS;
       for (const file of files) {
-        const entry = transcriptTokens(file.path, budget);
+        const entry = transcriptTokens(file.path, budget, this.provider.sessionFiles?.usageRecord);
         if (!entry) continue;
         tokens = addTokens(tokens, entry.totals);
         tokensToday = addTokens(tokensToday, entry.byDay[today] ?? NO_TOKENS);

@@ -6,18 +6,25 @@ import {
   TASK_DESCRIPTION_DISPLAY_MAX_LENGTH,
 } from '../../../constants.js';
 import { COPILOT_CONSENT_DISCLOSURE, COPILOT_CONSENT_HEADLINE } from './consentCopy.js';
-import { COPILOT_SUBAGENT_TOOLS, COPILOT_TERMINAL_NAME_PREFIX, copilotHome } from './constants.js';
+import { COPILOT_SUBAGENT_TOOLS, COPILOT_TERMINAL_NAME_PREFIX } from './constants.js';
 import {
   areCopilotHooksInstalled,
   installCopilotHooks,
   uninstallCopilotHooks,
 } from './copilotHooks.js';
+import { copilotUserMcps } from './copilotMcp.js';
+import {
+  copilotConversationTitle,
+  copilotSessionFiles,
+  copilotSessionRoot,
+  deleteCopilotConversation,
+} from './sessions.js';
 
 /**
- * GitHub Copilot CLI as a hook provider. Copilot writes no transcript the office reads, so
- * everything an agent shows (status, tools, Done) comes from hooks alone; what Copilot has no
- * equivalent of (Teammates, skills bundles, user-scope MCP registry, usage bars) is left out,
- * not faked. Its tool names are its runtime's: bash, view, edit, grep...
+ * GitHub Copilot CLI as a hook provider. What an agent shows (status, tools, Done) comes from
+ * hooks; its session folder gives conversations, context and tokens (see sessions.ts). What
+ * Copilot has no equivalent of (Teammates, plan usage windows) is left out, not faked. Its tool
+ * names are its runtime's: bash, view, edit, grep...
  */
 
 /** Tool arguments arrive as an object or as a JSON string, by build. */
@@ -138,19 +145,13 @@ function formatToolStatus(toolName: string, input?: unknown): string {
   }
 }
 
-/** Where Copilot files a session (`session-state/<id>/`): not a transcript the office reads, but
- *  the launcher needs a place to expect one, and a path nothing writes is simply never read. */
 function getSessionDirs(): string[] {
-  return [path.join(copilotHome(), 'session-state')];
+  return [copilotSessionRoot()];
 }
 
 /**
- * Assumptions to check against a real install (Copilot CLI is not on the machine this was written
- * on; everything else here is from its docs): `-i <prompt>` starts the interactive session on a
- * prompt, `--allow-all-tools` is its bypass, `--allow-tool 'shell(<cmd>)'` pre-approves a command,
- * `--additional-mcp-config @<file>` takes our MCP file. Not passed: a new session's id (Copilot
- * names it, see assignsOwnSessionId), the skills folder, the brief's system prompt (it becomes
- * the first prompt instead).
+ * `--session-id` names a new session, `--resume=` continues one, `--plugin-dir` loads the
+ * character's skills. No flag appends a system prompt: a brief becomes the first prompt.
  */
 function buildLaunchCommand(
   sessionId: string,
@@ -164,12 +165,12 @@ function buildLaunchCommand(
     mcpConfig?: string;
   },
 ): { command: string; args: string[]; env?: Record<string, string> } {
-  const args: string[] = [];
-  if (opts?.resume) args.push(`--resume=${sessionId}`);
+  const args = [opts?.resume ? `--resume=${sessionId}` : `--session-id=${sessionId}`];
   if (opts?.bypassPermissions) args.push('--allow-all-tools');
   for (const command of opts?.brief?.allowedCommands ?? []) {
-    args.push('--allow-tool', `shell(${command})`);
+    args.push('--allow-tool', `shell(${command}:*)`);
   }
+  if (opts?.skillsDir) args.push('--plugin-dir', opts.skillsDir);
   if (opts?.mcpConfig) args.push('--additional-mcp-config', `@${opts.mcpConfig}`);
   const prompt = [opts?.brief?.instructions, opts?.prompt].filter(Boolean).join('\n\n');
   if (prompt) args.push('-i', prompt);
@@ -181,7 +182,6 @@ export const copilotProvider: HookProvider = {
   id: 'copilot',
   displayName: 'GitHub Copilot CLI',
   protocolVersion: 1,
-  assignsOwnSessionId: true,
 
   normalizeHookEvent,
 
@@ -200,5 +200,9 @@ export const copilotProvider: HookProvider = {
   terminalNamePrefix: COPILOT_TERMINAL_NAME_PREFIX,
 
   getSessionDirs,
+  sessionFiles: copilotSessionFiles,
   buildLaunchCommand,
+  conversationTitle: copilotConversationTitle,
+  deleteConversation: deleteCopilotConversation,
+  userMcps: copilotUserMcps,
 };

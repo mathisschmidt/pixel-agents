@@ -53,6 +53,7 @@ const count = (value: unknown): number =>
 /** A transcript line's reply: its message id, day and usage; null for anything else. */
 export function replyUsage(
   line: string,
+  translate?: (record: unknown) => unknown,
 ): { id: string | null; day: string; usage: TokenTotals } | null {
   let record: unknown;
   try {
@@ -60,6 +61,7 @@ export function replyUsage(
   } catch {
     return null;
   }
+  if (translate) record = translate(record);
   if (!isRecord(record) || record.type !== 'assistant' || !isRecord(record.message)) return null;
   const usage = record.message.usage;
   if (!isRecord(usage)) return null;
@@ -76,10 +78,14 @@ export function replyUsage(
 }
 
 /** Count the complete lines of `text` into `entry`. */
-export function countLines(entry: TranscriptTokens, text: string): void {
+export function countLines(
+  entry: TranscriptTokens,
+  text: string,
+  translate?: (record: unknown) => unknown,
+): void {
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
-    const reply = replyUsage(line);
+    const reply = replyUsage(line, translate);
     if (!reply) continue;
     if (reply.id !== null && entry.last?.id === reply.id) {
       // The same reply again (its next content block): it replaces what was counted.
@@ -129,6 +135,7 @@ export interface ReadBudget {
 export function transcriptTokens(
   file: string,
   budget: ReadBudget = { bytes: Infinity },
+  translate?: (record: unknown) => unknown,
 ): TranscriptTokens | null {
   let stat: fs.Stats;
   try {
@@ -167,7 +174,7 @@ export function transcriptTokens(
         }
         const complete = text.slice(0, end + 1);
         const bytes = Buffer.byteLength(complete);
-        countLines(entry, complete);
+        countLines(entry, complete, translate);
         entry.offset += bytes;
         budget.bytes -= bytes;
       }

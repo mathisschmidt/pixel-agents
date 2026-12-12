@@ -34,6 +34,8 @@ export interface StandaloneAccess {
   /** The data folder it serves (absent in records from before it could change: the
    *  default one). */
   dataDir?: string;
+  /** The CLI the office runs (absent in records from before there were two: Claude). */
+  provider?: string;
 }
 
 /** Complete per-server discovery record stored in the multi-server registry. */
@@ -61,6 +63,7 @@ export function sameStandaloneAccess(
   if (running === undefined || wanted === undefined) return running === wanted;
   return (
     running.terminal === wanted.terminal &&
+    (running.provider ?? 'claude') === (wanted.provider ?? 'claude') &&
     running.host === wanted.host &&
     running.allowedHosts.length === wanted.allowedHosts.length &&
     running.allowedHosts.every((h, i) => h === wanted.allowedHosts[i]) &&
@@ -76,7 +79,8 @@ function isStandaloneAccess(value: unknown): value is StandaloneAccess {
     typeof value.host === 'string' &&
     Array.isArray(value.allowedHosts) &&
     value.allowedHosts.every((h) => typeof h === 'string') &&
-    (value.dataDir === undefined || typeof value.dataDir === 'string')
+    (value.dataDir === undefined || typeof value.dataDir === 'string') &&
+    (value.provider === undefined || typeof value.provider === 'string')
   );
 }
 

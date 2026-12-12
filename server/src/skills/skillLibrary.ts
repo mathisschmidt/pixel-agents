@@ -213,6 +213,12 @@ export function skillBundleFor(palette: number | undefined): string | undefined 
     for (const id of skills) {
       fs.cpSync(path.join(skillsDir(), id), path.join(bundle, 'skills', id), { recursive: true });
     }
+    // Copilot loads a plugin folder only with a manifest; Claude Code reads the same one.
+    fs.mkdirSync(path.join(bundle, '.claude-plugin'), { recursive: true });
+    fs.writeFileSync(
+      path.join(bundle, '.claude-plugin', 'plugin.json'),
+      JSON.stringify({ name: SKILL_BUNDLE_PLUGIN_NAME, version: '1.0.0' }),
+    );
     return bundle;
   } catch (err) {
     console.error(`[Pixel Agents] Could not gather the skills of ${character.name}:`, err);

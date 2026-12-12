@@ -223,6 +223,7 @@ export function seedContextUsage(
     } catch {
       continue;
     }
+    if (provider?.sessionFiles) record = provider.sessionFiles.usageRecord(record);
     const tokens = extractContextTokens(record);
     if (tokens <= 0) continue;
     if ((record as TranscriptRecord).isSidechain === true) {

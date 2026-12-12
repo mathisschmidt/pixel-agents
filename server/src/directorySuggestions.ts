@@ -29,7 +29,10 @@ import { type HostDirectoryEntry, listDirectories, normalizeDirectoryPath } from
 /** The slice of a provider this needs: where sessions live and what they're
  *  called. Both are optional on HookProvider (a provider without a file
  *  fallback simply yields no suggestions), which is why this is a Pick. */
-export type SuggestionProvider = Pick<HookProvider, 'getAllSessionRoots' | 'sessionFilePattern'>;
+export type SuggestionProvider = Pick<
+  HookProvider,
+  'getAllSessionRoots' | 'sessionFilePattern' | 'sessionFiles'
+>;
 
 /**
  * Directories the user has already run agents in and hasn't turned into a
@@ -57,28 +60,29 @@ export function collectDirectorySuggestions(
   // carries the resolved path the office displays and fills into the field.
   const byKey = new Map<string, { resolved: string; lastActive: number }>();
 
-  for (const root of provider.getAllSessionRoots?.() ?? []) {
-    for (const sessionDir of listSubdirectories(root)) {
-      const recovered = recoverWorkingDirectory(sessionDir, suffix);
-      if (recovered === undefined) continue;
+  const found =
+    provider.sessionFiles?.recentDirectories() ??
+    (provider.getAllSessionRoots?.() ?? [])
+      .flatMap(listSubdirectories)
+      .flatMap((dir) => recoverWorkingDirectory(dir, suffix) ?? []);
 
-      const resolved = path.resolve(recovered.cwd);
-      const key = normalizeDirectoryPath(resolved);
-      if (known.has(key)) continue;
-      // Several session directories can resolve to one working directory (a
-      // rename leaves both spellings behind); the suggestion's recency is the
-      // newest of them.
-      const existing = byKey.get(key);
-      if (existing !== undefined) {
-        existing.lastActive = Math.max(existing.lastActive, recovered.lastActive);
-        continue;
-      }
-      // A session's directory can be renamed or deleted long after the fact;
-      // suggesting one would only produce a rejection when the modal saved it.
-      if (!isDirectory(resolved)) continue;
-
-      byKey.set(key, { resolved, lastActive: recovered.lastActive });
+  for (const recovered of found) {
+    const resolved = path.resolve(recovered.cwd);
+    const key = normalizeDirectoryPath(resolved);
+    if (known.has(key)) continue;
+    // Several session directories can resolve to one working directory (a
+    // rename leaves both spellings behind); the suggestion's recency is the
+    // newest of them.
+    const existing = byKey.get(key);
+    if (existing !== undefined) {
+      existing.lastActive = Math.max(existing.lastActive, recovered.lastActive);
+      continue;
     }
+    // A session's directory can be renamed or deleted long after the fact;
+    // suggesting one would only produce a rejection when the modal saved it.
+    if (!isDirectory(resolved)) continue;
+
+    byKey.set(key, { resolved, lastActive: recovered.lastActive });
   }
 
   return [...byKey.values()]
