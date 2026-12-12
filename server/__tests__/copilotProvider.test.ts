@@ -67,6 +67,18 @@ describe('copilot normalizeHookEvent', () => {
     expect(copilotProvider.normalizeHookEvent({ hook_event_name: 'agentStop' })).toBeNull();
   });
 
+  // Payload shapes captured from Copilot CLI 1.0.125.
+  it('names the call that ends, asks permission on its prompt, and drops a sub-agent’s own events', () => {
+    expect(normalize({ hook_event_name: 'postToolUse', toolCallId: 'call_1' })?.event).toEqual({
+      kind: 'toolEnd',
+      toolId: 'call_1',
+    });
+    expect(
+      normalize({ hook_event_name: 'Notification', notification_type: 'permission_prompt' })?.event,
+    ).toEqual({ kind: 'permissionRequest' });
+    expect(normalize({ hook_event_name: 'agentStop', parentAgentId: 'p' })).toBeNull();
+  });
+
   it('says what a tool does in Copilot’s own tool names', () => {
     expect(copilotProvider.formatToolStatus('bash', { command: 'npm test' })).toBe(
       'Running: npm test',
@@ -201,6 +213,24 @@ describe('a CLI that names its own sessions', () => {
       toolArgs: { command: 'ls' },
     });
     expect(store.get(1)!.currentHookToolName).toBe('bash');
+  });
+
+  it('removes a sub-agent character when its task call ends, not at the end of the turn', () => {
+    const { store, handler } = setup();
+    const sent: unknown[] = [];
+    store.on('broadcast', (m: unknown) => sent.push(m));
+    store.set(1, agent({ sessionId: 's' }));
+    const call = { session_id: 's', toolCallId: 'call_1', toolName: 'task' };
+    handler.handleEvent('copilot', { hook_event_name: 'preToolUse', ...call });
+    handler.handleEvent('copilot', { hook_event_name: 'postToolUse', ...call });
+    expect(sent).toContainEqual({
+      type: 'agentToolStart',
+      id: 1,
+      toolId: 'call_1',
+      status: 'Running subtask',
+      toolName: 'task',
+    });
+    expect(sent).toContainEqual({ type: 'subagentClear', id: 1, parentToolId: 'call_1' });
   });
 
   it('leaves an agent in another directory, an asleep one and a Claude office alone', () => {

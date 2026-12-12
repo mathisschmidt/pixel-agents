@@ -46,7 +46,11 @@ function normalizeHookEvent(
   const eventName = raw.hook_event_name;
   const sessionId = raw.session_id;
   if (typeof eventName !== 'string' || typeof sessionId !== 'string') return null;
+  // A sub-agent's own events carry its id as the session: the office shows it through the
+  // parent's `task` call, so they are dropped here.
+  if (raw.parentAgentId !== undefined) return null;
   const cwd = pick(raw, 'cwd');
+  const callId = pick(raw, 'toolCallId', 'tool_call_id');
 
   switch (eventName.charAt(0).toLowerCase() + eventName.slice(1)) {
     case 'sessionStart':
@@ -72,14 +76,21 @@ function normalizeHookEvent(
         sessionId,
         event: {
           kind: 'toolStart',
-          toolId: `hook-${Date.now()}`,
+          toolId: typeof callId === 'string' ? callId : `hook-${Date.now()}`,
           toolName: typeof toolName === 'string' ? toolName : '',
           input: toolInput(pick(raw, 'toolArgs', 'tool_input')),
         },
       };
     }
     case 'postToolUse':
-      return { sessionId, event: { kind: 'toolEnd', toolId: 'current' } };
+      return {
+        sessionId,
+        event: { kind: 'toolEnd', toolId: typeof callId === 'string' ? callId : 'current' },
+      };
+    case 'notification':
+      return raw.notification_type === 'permission_prompt'
+        ? { sessionId, event: { kind: 'permissionRequest' } }
+        : null;
     case 'agentStop':
     case 'stop':
       return { sessionId, event: { kind: 'turnEnd' } };

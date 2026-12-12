@@ -8,6 +8,7 @@ export const COPILOT_HOOK_EVENTS = [
   'sessionEnd',
   'preToolUse',
   'postToolUse',
+  'notification',
   'agentStop',
 ] as const;
 
