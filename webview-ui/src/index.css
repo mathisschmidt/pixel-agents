@@ -45,6 +45,8 @@
   /* The 5-hour usage bar at half or less (blue → this purple → red). */
   --color-usage-five-hour-warn: #9a4ce8;
   --color-status-success: #89d185;
+  /* A character's stars (rewards) */
+  --color-star: #ffd23f;
   --color-status-error: var(--color-danger);
 
   /* The character preview's room: checkered floor, wall and its seams, figure shadows */
@@ -432,6 +434,64 @@
 @media (prefers-reduced-motion: reduce) {
   .pixel-pop {
     animation: none;
+  }
+}
+
+/* A star given: pops up and settles. A star taken: sags and comes back, gently. A sparkle
+   (a plus of pixels) flashes over the star for the first. Reduced motion: none of it. */
+@keyframes star-give {
+  0% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-6px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes star-take {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  40% {
+    transform: translateY(3px);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@keyframes star-sparkle {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.star-give {
+  animation: star-give 360ms steps(6, end);
+}
+.star-take {
+  animation: star-take 520ms steps(4, end);
+}
+.star-sparkle {
+  animation: star-sparkle 420ms steps(4, end) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .star-give,
+  .star-take,
+  .star-sparkle {
+    animation: none;
+  }
+  .star-sparkle {
+    display: none;
   }
 }
 

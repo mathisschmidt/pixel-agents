@@ -20,6 +20,7 @@ import { McpLibrary } from '../src/mcp/mcpLibrary.js';
 import { expandEnv, probeMcp } from '../src/mcp/mcpProbe.js';
 import { mcpBundleFor, readOfficeMcps } from '../src/mcp/officeMcps.js';
 import { claudeProvider } from '../src/providers/hook/claude/claude.js';
+import { parseClaudeMcpList } from '../src/providers/hook/claude/claudeMcp.js';
 
 const TINY = path.join(__dirname, 'fixtures', 'tiny-mcp-server.cjs');
 
@@ -332,5 +333,104 @@ describe('the MCP library', () => {
     expect(checked).toEqual(['existing', 'existing']);
     expect(lib.servers()[0].health).toMatchObject({ state: 'error', message: 'down' });
     lib.dispose();
+  });
+
+  describe('the CLI’s other servers (external)', () => {
+    const external = [
+      {
+        name: 'claude.ai Gmail',
+        source: 'claude.ai',
+        config: { type: 'http', url: 'https://gmail.example/mcp' },
+        health: 'ok' as const,
+      },
+      {
+        name: 'plugin:x:docs',
+        source: 'plugin',
+        config: { command: 'uv', args: ['run', 'x'] },
+        health: 'auth' as const,
+        message: '! Needs authentication',
+      },
+    ];
+    let listed = 0;
+    const withExternal = () => {
+      const lib = new McpLibrary({
+        registry: {
+          label: 'Claude Code',
+          list: () => ({ ...globals }),
+          add: async () => {},
+          remove: async () => {},
+          listExternal: async () => {
+            listed++;
+            return external;
+          },
+        },
+        broadcast: (m) => broadcasts.push(m),
+        probe: async () => ({ state: 'ok', tools: 1 }),
+      });
+      return lib;
+    };
+
+    it('lists them read only, with the light the CLI reports', async () => {
+      const lib = withExternal();
+      await lib.refreshExternal();
+      const byName = Object.fromEntries(lib.servers().map((s) => [s.name, s]));
+      expect(byName['claude.ai Gmail']).toMatchObject({
+        scope: 'external',
+        source: 'claude.ai',
+        health: { state: 'ok' },
+      });
+      expect(byName['plugin:x:docs'].health).toMatchObject({ state: 'auth' });
+      expect(byName.existing.scope).toBe('global');
+      lib.dispose();
+    });
+
+    it('refuses to change or delete one', async () => {
+      const lib = withExternal();
+      await lib.refreshExternal();
+      const config = { command: 'x' };
+      expect(
+        await lib.save({ name: 'gmail', previousName: 'claude.ai Gmail', config, scope: 'global' }),
+      ).toMatch(/belongs to Claude Code/);
+      expect(await lib.remove('claude.ai Gmail')).toMatch(/belongs to Claude Code/);
+      expect(lib.servers().some((s) => s.name === 'claude.ai Gmail')).toBe(true);
+      lib.dispose();
+    });
+
+    it('places one on a furniture and checks it by listing again, not by probing', async () => {
+      const lib = withExternal();
+      await lib.refreshExternal();
+      expect(lib.place('furn-1', 'claude.ai Gmail')).toBeNull();
+      await settle();
+      const before = listed;
+      await lib.check('claude.ai Gmail');
+      expect(listed).toBe(before + 1);
+      expect(lib.servers().find((s) => s.name === 'claude.ai Gmail')?.health.state).toBe('ok');
+      lib.dispose();
+    });
+  });
+});
+
+describe('parseClaudeMcpList', () => {
+  it('reads what `claude mcp list` prints', () => {
+    const out = [
+      'Checking MCP server health…',
+      '',
+      'claude.ai google-task: https://tasks.example/mcp - ✔ Connected',
+      'plugin:medusa-dev:MedusaDocs: https://docs.example/mcp (HTTP) - ✔ Connected',
+      'plugin:voicemode:voicemode: uv run voicemode - - Not checked (folder not trusted)',
+      'old-sse: https://old.example/sse (SSE) - ✘ Failed to connect',
+      'needs-login: https://login.example/mcp - ! Needs authentication',
+    ].join('\n');
+    const list = parseClaudeMcpList(out);
+    expect(list.map((s) => [s.name, s.source, s.health])).toEqual([
+      ['claude.ai google-task', 'claude.ai', 'ok'],
+      ['plugin:medusa-dev:MedusaDocs', 'plugin', 'ok'],
+      ['plugin:voicemode:voicemode', 'plugin', 'unknown'],
+      ['old-sse', 'project', 'error'],
+      ['needs-login', 'project', 'auth'],
+    ]);
+    expect(list[0].config).toEqual({ type: 'http', url: 'https://tasks.example/mcp' });
+    expect(list[2].config).toEqual({ command: 'uv', args: ['run', 'voicemode'] });
+    expect(list[3].config).toMatchObject({ type: 'sse' });
   });
 });

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   charactersForRole,
   chooseLaunchCharacter,
+  freeCharactersFor,
   offeredIn,
 } from '../../core/src/characterDirectories.js';
 import { parseCharacterProfiles } from '../../core/src/characterProfiles.js';
@@ -119,6 +120,18 @@ describe('one character, one session', () => {
         directoryPath: '/z',
       }),
     ).toEqual({ ok: false, reason: 'noCharacters' });
+  });
+
+  it('lists who a launch or resume can pick: offered in the Directory and not at work', () => {
+    const free = (worn: number[], dir: string, count = profiles.length) =>
+      freeCharactersFor(profiles, count, new Set(worn), dir);
+    // /a: the globals (0, 4) and its own (1, 3).
+    expect(free([], '/a')).toEqual([0, 1, 3, 4]);
+    expect(free([1, 4], '/a')).toEqual([0, 3]);
+    expect(free([0, 1, 3, 4], '/a')).toEqual([]);
+    // Another Directory's characters are never offered; an external sprite is global.
+    expect(free([], '/b')).toEqual([0, 2, 4]);
+    expect(free([], '/elsewhere', 6)).toEqual([0, 4, 5]);
   });
 });
 

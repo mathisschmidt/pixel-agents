@@ -104,7 +104,7 @@ export function launchStandaloneAgent(
   // The Directory launched into, if the cwd is one: its name and its own characters.
   const directory = directoryAt(cwd, [hostDirectory()]);
   // One character, one session: the look is settled before anything starts. A resumed
-  // conversation wears the character it had when that one is free here, else another.
+  // conversation wears the character picked when it is free here, else another.
   let look = chooseLaunchLook(store, { picked: options.palette, directory, directoryPath: cwd });
   if (!look.ok && options.resume) look = chooseLaunchLook(store, { directory, directoryPath: cwd });
   if (!look.ok) {

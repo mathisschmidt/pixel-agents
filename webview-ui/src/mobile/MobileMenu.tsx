@@ -30,6 +30,8 @@ interface MobileMenuProps {
   statusFor: (agentId: number) => TabStatus | null;
   /** Open the conversation search (over the menu). */
   onSearch?: (scope: ConversationSearchScope) => void;
+  /** A Directory's + pressed: start a new session there (the menu closes). */
+  onNewSession?: (directory: { name: string; path: string }) => void;
 }
 
 /**
@@ -55,6 +57,7 @@ export function MobileMenu({
   onOpenAgent,
   statusFor,
   onSearch,
+  onNewSession,
 }: MobileMenuProps) {
   useEffect(() => {
     if (!open) return;
@@ -128,6 +131,13 @@ export function MobileMenu({
             }}
             statusFor={statusFor}
             onSearch={onSearch}
+            onNewSession={
+              onNewSession &&
+              ((directory) => {
+                onNewSession(directory);
+                onClose();
+              })
+            }
           />
         ) : (
           <div className="flex-1" />

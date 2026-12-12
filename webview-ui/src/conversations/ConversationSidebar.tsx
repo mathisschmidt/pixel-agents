@@ -7,8 +7,8 @@ import { ConversationList, type ConversationSearchScope } from './ConversationLi
 /**
  * Left-docked home of the recent conversations (ConversationList) on the
  * desktop (shown and hidden by the button above the zoom buttons), with Settings pinned at its foot (the phone's menu,
- * docked). Pressing a conversation resumes it: the agent comes back as that
- * character, in its old seat when that is free. Standalone only: resuming
+ * docked). Pressing a conversation asks which character resumes it, a
+ * Directory's + which one starts a new session there. Standalone only: resuming
  * needs a terminal. The phone has MobileMenu.
  *
  * Opening stretches the panel out (a little past its width, settling back)
@@ -26,6 +26,8 @@ interface ConversationSidebarProps {
   onToggleSettings: () => void;
   /** Open the conversation search. */
   onSearch?: (scope: ConversationSearchScope) => void;
+  /** A Directory's + pressed: start a new session there. */
+  onNewSession?: (directory: { name: string; path: string }) => void;
 }
 
 export function ConversationSidebar({
@@ -36,6 +38,7 @@ export function ConversationSidebar({
   isSettingsOpen,
   onToggleSettings,
   onSearch,
+  onNewSession,
 }: ConversationSidebarProps) {
   const { rendered, shown, panelTransition, contentTransition, onPanelTransitionEnd } =
     useSlidePanel(open, { initiallyOpen: open });
@@ -68,6 +71,7 @@ export function ConversationSidebar({
           onOpenAgent={onOpenAgent}
           statusFor={statusFor}
           onSearch={onSearch}
+          onNewSession={onNewSession}
         />
         <div className="p-8 border-t-2 border-border">
           <Button

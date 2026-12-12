@@ -16,9 +16,10 @@ import {
 
 /**
  * The conversation sidebar: an agent's conversation, once it leaves the
- * office, is listed under its Directory with the title Claude gave it and the
- * character it wore; pressing it resumes that session (`claude --resume`) as
- * the same character, back in the same seat.
+ * office, is listed under its Directory with the title Claude gave it and no
+ * character (a conversation belongs to none); pressing it asks which free
+ * character resumes that session (`claude --resume`). A Directory's + asks
+ * the same for a new session.
  *
  * Terminal-driven: the mock writes the title record and holds the terminal
  * open; the test only clicks and observes (e2e/README.md "Mocking model & rules").
@@ -50,7 +51,7 @@ test.describe('Standalone / conversation sidebar', () => {
   test.skip(process.platform === 'win32', 'PTY spawn of the .cmd mock shim is untested on Windows');
   test.use({ standaloneOptions: { mockClaude: true } });
 
-  test('a closed conversation is listed with its title and resumes as the same character in the same seat @area:standalone', async ({
+  test('a closed conversation is listed with its title and resumes under a free character @area:standalone', async ({
     page,
     standalone,
   }) => {
@@ -73,14 +74,6 @@ test.describe('Standalone / conversation sidebar', () => {
       .getByRole('button', { name: path.basename(standalone.workspaceDir), exact: true })
       .click();
     await expectOverlayCount(page, 1);
-
-    const before = await page.evaluate(() => {
-      const hooks = window.__pixelAgentsTestHooks!;
-      const ch = hooks.getCharacters!().find((c) => !c.isGreeter)!;
-      const seat = hooks.getAgentSeats!().find((s) => s.id === ch.id)!;
-      return { id: ch.id, palette: ch.palette, repeat: ch.repeat, seatId: seat.seatId };
-    });
-    expect(before.seatId).toBeTruthy();
 
     // The title has landed (the mock wrote it) before the agent leaves.
     await expect.poll(() => invocations(standalone.mockLogFile)).toContain('session-id=');
@@ -109,6 +102,8 @@ test.describe('Standalone / conversation sidebar', () => {
       .getByTestId('conversation-row')
       .filter({ hasText: 'Refactor the parser' });
     await expect(row).toBeVisible();
+    // No character head on a row: a conversation belongs to none.
+    await expect(row.locator('canvas')).toHaveCount(0);
     await expect(running).toHaveCount(0);
     // …and under its Directory, which starts collapsed and expands on a press.
     const titled = sidebar
@@ -129,24 +124,38 @@ test.describe('Standalone / conversation sidebar', () => {
       claudeScenario('resumed conversation').holdOpenFor(60_000).build(),
     );
     await row.click();
+    // Who resumes it: any free character (the closed agent's is free again).
+    await page.getByTestId('character-pick-option').first().click();
     await expectOverlayCount(page, 1);
 
     // claude --resume with the same session.
     await expect
       .poll(() => invocations(standalone.mockLogFile))
       .toContain(`args=--resume ${sessionId}`);
-    // The same character, back in its seat; and its row is a running one again.
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const hooks = window.__pixelAgentsTestHooks!;
-          const ch = hooks.getCharacters!().find((c) => !c.isGreeter);
-          const seat = ch && hooks.getAgentSeats!().find((s) => s.id === ch.id);
-          return ch ? { palette: ch.palette, repeat: ch.repeat, seatId: seat?.seatId } : null;
-        }),
-      )
-      .toEqual({ palette: before.palette, repeat: before.repeat, seatId: before.seatId });
+    // A character is back at work on it: its row is a running one again.
     await expect(running).toHaveCount(1);
+  });
+
+  test("a Directory's + asks which free character starts a new session there @area:standalone", async ({
+    page,
+    standalone,
+  }) => {
+    await setSettings(page, { alwaysShowLabels: true });
+    await arrangeNextClaudeInvocation(
+      standalone.tmpHome,
+      claudeScenario('new session from the sidebar').holdOpenFor(60_000).build(),
+    );
+    const sidebar = page.getByTestId('conversation-sidebar');
+    await expect(sidebar).toBeVisible();
+    // Always there, even in a Directory with no conversation yet: press the header to open it.
+    await sidebar
+      .locator('button[aria-expanded]')
+      .filter({ hasText: path.basename(standalone.workspaceDir) })
+      .click();
+    await sidebar.getByTestId('conversation-new-session').click();
+    await expect(page.getByTestId('character-pick')).toBeVisible();
+    await page.getByTestId('character-pick-option').first().click();
+    await expectOverlayCount(page, 1);
   });
 
   test('a Directory lists five past conversations, shows five more on request, and the search finds any of them @area:standalone', async ({

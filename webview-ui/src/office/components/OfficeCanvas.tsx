@@ -639,24 +639,34 @@ export function OfficeCanvas({
         // Two-step (mobile): first tap selects + follows so the status label
         // shows; only a repeat tap on the same character opens its terminal.
         // Deselection is tapping empty floor, as ever.
+        // A press opens the character's card (stars, status, its terminal / Wake button);
+        // the card hangs on the selection, so selecting elsewhere closes it.
         if (tapSelectsFirst) {
           if (officeState.selectedAgentId === hitId) {
             onClick(hitId);
           } else {
             officeState.selectedAgentId = hitId;
             officeState.cameraFollowId = hitId;
+            officeState.cardAgentId = hitId;
           }
           return;
         }
-        // Toggle selection: click same agent deselects, different agent selects
-        if (officeState.selectedAgentId === hitId) {
+        // Click the selected agent: its card closes, and a second click deselects; click a
+        // different agent: it is selected and its card opens.
+        if (officeState.selectedAgentId === hitId && officeState.cardAgentId !== hitId) {
+          officeState.cardAgentId = hitId; // selected from elsewhere (its tab): show the card
+        } else if (officeState.selectedAgentId === hitId) {
           officeState.selectedAgentId = null;
           officeState.cameraFollowId = null;
+          officeState.cardAgentId = null;
         } else {
           officeState.selectedAgentId = hitId;
           officeState.cameraFollowId = hitId;
+          officeState.cardAgentId = hitId;
         }
-        onClick(hitId); // still focus terminal
+        // Still focus the terminal, except for a sleeping agent: a press that rewards it
+        // must not cost it a session. Its card's Wake button (or a card / the monitor) does.
+        if (!officeState.characters.get(hitId)?.asleep) onClick(hitId);
         return;
       }
 

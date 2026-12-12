@@ -4,6 +4,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
 
+import { LOGIN_PATH, WS_CLOSE_LOCKED } from '../../core/src/constants.js';
 import { agentCreatedMessage } from './agentMessages.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
@@ -16,14 +17,18 @@ import { handleClientMessage } from './clientMessageHandler.js';
 import {
   HOOK_API_PREFIX,
   MAX_HOOK_BODY_SIZE,
+  SESSION_COOKIE_NAME,
+  SESSION_MAX_AGE_MS,
   TASKS_API_PATH,
   USAGE_API_PREFIX,
   WS_CLOSE_FORBIDDEN_ORIGIN,
+  WS_CLOSE_RECONNECT,
   WS_CLOSE_UNAUTHORIZED,
 } from './constants.js';
 import { applyReportedContext } from './contextUsage.js';
 import type { McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
+import { PasswordGate } from './passwordGate.js';
 import { hookProviderById } from './providers/index.js';
 import { addTask, getTasks } from './taskBoard/taskBoard.js';
 import { castRoles } from './taskBoard/taskWriter.js';
@@ -127,15 +132,23 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   const host = options.host ?? '127.0.0.1';
   const allowedHostnames = privilegedHostnames(host, options.allowedHosts ?? []);
 
+  // Password protection is standalone only: embedded already requires the token.
+  const passwords = options.embedded ? undefined : new PasswordGate();
+  if (passwords) {
+    app.addHook('onClose', async () => passwords.dispose());
+    registerLoginRoute(app, passwords);
+  }
+
   registerHealthRoute(app);
   registerHookRoute(app, options);
   registerUsageRoute(app, options);
   registerTaskRoutes(app, options);
-  registerWebSocketRoute(app, options, allowedHostnames);
+  registerWebSocketRoute(app, options, allowedHostnames, passwords);
   registerTerminalRoutes(app, {
     token: options.token,
     allowedHostnames,
     ptyManager: options.ptyManager,
+    passwords,
   });
 
   // ── Listen ──────────────────────────────────────────────────
@@ -155,6 +168,38 @@ function registerHealthRoute(app: FastifyInstance): void {
     uptime: Math.floor((Date.now() - startTime) / 1000),
     pid: process.pid,
   }));
+}
+
+// ── Login ──────────────────────────────────────────────────────
+
+function registerLoginRoute(app: FastifyInstance, passwords: PasswordGate): void {
+  app.post<{ Body: { password: string } }>(
+    LOGIN_PATH,
+    {
+      schema: {
+        body: {
+          type: 'object',
+          properties: { password: { type: 'string' } },
+          required: ['password'],
+        },
+      },
+    },
+    async (request, reply) => {
+      // Same-origin only, so no other page can guess through a visitor's browser.
+      if (!isAllowedWebSocketOrigin(request.headers.origin, request.headers.host)) {
+        return reply.code(403).send('forbidden origin');
+      }
+      const result = await passwords.login(request.ip, request.body.password);
+      if (result === 'limited') return reply.code(429).send('too many attempts');
+      if (result === 'wrong') return reply.code(401).send('wrong password');
+      const secure = request.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+      reply.header(
+        'set-cookie',
+        `${SESSION_COOKIE_NAME}=${result.session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_MS / 1000}${secure}`,
+      );
+      return reply.send('ok');
+    },
+  );
 }
 
 // ── Hook Events ────────────────────────────────────────────────
@@ -248,6 +293,7 @@ function registerWebSocketRoute(
   app: FastifyInstance,
   options: HttpServerOptions,
   allowedHostnames: ReadonlySet<string>,
+  passwords: PasswordGate | undefined,
 ): void {
   app.get('/ws', { websocket: true }, (socket, request) => {
     // CONNECTION gate. Embedded (VS Code) requires the Bearer token. Standalone
@@ -291,7 +337,30 @@ function registerWebSocketRoute(
       }
     }
 
+    // With a password set, a client with neither the token nor a session gets
+    // nothing at all: no snapshot, no broadcast.
+    const admin = !options.embedded && privileged;
+    const passwordVersion = passwords?.version() ?? '';
+    if (passwords && passwordVersion && !admin) {
+      if (!passwords.hasSession(request.headers.cookie)) {
+        socket.close(WS_CLOSE_LOCKED, 'password required');
+        return;
+      }
+      privileged = true;
+    }
+
     const { store } = options;
+    const sendPasswordStatus = () => {
+      if (passwords && admin) {
+        safeSend(socket, { type: 'passwordStatus', enabled: passwords.enabled() });
+      }
+    };
+    // A password change ends every connection that did not come with the token.
+    const offPassword = passwords?.onChange(() => {
+      if (admin) sendPasswordStatus();
+      else if (passwords.enabled()) socket.close(WS_CLOSE_LOCKED, 'password required');
+      else socket.close(WS_CLOSE_RECONNECT, 'password removed');
+    });
 
     // Pipe store events to WebSocket client
     const onAgentAdded = (id: number, agent: AgentState) => {
@@ -314,6 +383,10 @@ function registerWebSocketRoute(
 
     // Handle incoming client messages
     socket.on('message', (data: Buffer | string) => {
+      // A closed (revoked) client may keep sending until its side answers.
+      if (socket.readyState !== 1) return;
+      // Changed since the handshake but not yet noticed by the poll.
+      if (passwords && !admin && passwords.version() !== passwordVersion) return;
       try {
         const msg = JSON.parse(data.toString()) as Record<string, unknown>;
         if (!options.embedded && msg.type) {
@@ -330,7 +403,9 @@ function registerWebSocketRoute(
           ptyManager: options.ptyManager,
           monitor: options.monitor,
           mcp: options.mcp,
+          passwords: admin ? passwords : undefined,
         });
+        if (msg.type === 'webviewReady') sendPasswordStatus();
       } catch {
         // Malformed JSON, ignore
       }
@@ -340,6 +415,7 @@ function registerWebSocketRoute(
       store.off('agentAdded', onAgentAdded);
       store.off('agentRemoved', onAgentRemoved);
       store.off('broadcast', onBroadcast);
+      offPassword?.();
     });
   });
 }

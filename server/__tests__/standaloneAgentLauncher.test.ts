@@ -10,8 +10,10 @@ import type { PersistedAgent } from '../../core/src/schemas.js';
 import { AgentRuntime } from '../src/agentRuntime.js';
 import { AgentStateStore } from '../src/agentStateStore.js';
 import { writeCharacterProfiles } from '../src/characterProfilesPersistence.js';
+import { getCharacterProfiles } from '../src/characterProfilesStore.js';
 import { JSONL_POLL_INTERVAL_MS } from '../src/constants.js';
 import { claudeProvider } from '../src/providers/hook/claude/claude.js';
+import { getRewards, rewardCharacter } from '../src/rewards/rewards.js';
 import type { IPty, PtyModule, PtySpawnOptions } from '../src/terminal/ptyModule.js';
 import { PtySessionManager } from '../src/terminal/ptySessionManager.js';
 import {
@@ -542,6 +544,29 @@ describe('launchStandaloneAgent', () => {
     expect(store.get(id)?.sessionId).not.toBe(asleepSession);
     expect(store.get(id)?.asleep).toBe(false);
     expect(resetAgentSession(deps(harness), 99)).toBe(false);
+  });
+
+  it('a character keeps its stars through sleep, wake and reset: they belong to it, not to the session', () => {
+    memoryState();
+    const harness = workingPtyManager();
+    const id = launch(harness, { directoryPath: tempDir, palette: 2 })!;
+    const characterId = getCharacterProfiles()[2]?.id;
+    expect(characterId).toBeTruthy();
+    rewardCharacter(() => {}, characterId, 1, 'good start');
+    rewardCharacter(() => {}, characterId, 1);
+    const before = JSON.stringify(getRewards());
+    broadcasts.length = 0;
+
+    putAgentToSleep(deps(harness), id);
+    wakeAgent(deps(harness), id);
+    resetAgentSession(deps(harness), id);
+
+    expect(getRewards()[characterId!].stars).toBe(2);
+    expect(JSON.stringify(getRewards())).toBe(before);
+    expect(broadcasts.some((m) => m.type === 'rewardsLoaded')).toBe(false);
+    // closing the agent leaves them too (a relaunch of the character starts with them)
+    store.delete(id);
+    expect(getRewards()[characterId!].stars).toBe(2);
   });
 
   it('a slept terminal ending late does not close the woken agent', () => {

@@ -8,6 +8,11 @@
  * (mcpBundleFor). A new server is global; saving it with the office scope narrows it (it
  * leaves the CLI's user scope), saving it global again puts it back.
  *
+ * EXTERNAL servers are what the CLI already has beyond its user scope (Claude Code: the
+ * account's claude.ai connectors, plugins' servers, a project's): read only, listed with the
+ * light the CLI itself reports (the office can't sign in for them, so it doesn't probe them),
+ * placeable on a furniture, refreshed with `claude mcp list` (slow, so never on a request).
+ *
  * Health lives here, in memory: a check (mcpProbe.ts) runs on demand, after every save, when
  * a furniture is linked to a server, and for the servers placed in the office a while after
  * start and then every MCP_RECHECK_INTERVAL_MS. Every change and every check is broadcast as
@@ -23,7 +28,7 @@ import {
   parseMcpConfig,
 } from '../../../core/src/mcp.js';
 import type { McpHealth, McpServer, McpServersLoaded } from '../../../core/src/messages.js';
-import type { UserMcpRegistry } from '../../../core/src/provider.js';
+import type { ExternalMcp, UserMcpRegistry } from '../../../core/src/provider.js';
 import { cleanRoles } from '../../../core/src/tasks.js';
 import { MCP_FIRST_CHECK_DELAY_MS, MCP_RECHECK_INTERVAL_MS } from '../constants.js';
 import { type McpProbeResult, probeMcp } from './mcpProbe.js';
@@ -58,11 +63,17 @@ export class McpLibrary {
   private firstTimer: ReturnType<typeof setTimeout> | null = null;
   private recheckTimer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
+  /** The CLI's other servers, as its last listing found them. */
+  private externals: ExternalMcp[] = [];
+  private externalCheckedAt = 0;
+  private refreshing: Promise<void> | null = null;
 
   constructor(private readonly deps: McpLibraryDeps) {}
 
   /** Check the placed servers a while after start, then every so often. */
   start(): void {
+    // The CLI's other servers are listed at once (nothing placed yet to wait for).
+    void this.refreshExternal();
     this.firstTimer = setTimeout(
       () => void this.checkPlaced(),
       this.deps.firstCheckMs ?? MCP_FIRST_CHECK_DELAY_MS,
@@ -105,7 +116,23 @@ export class McpLibrary {
       scope: 'office',
       health: healthOf(s.name),
     }));
-    return [...global, ...office].sort((a, b) => a.name.localeCompare(b.name));
+    const external: McpServer[] = this.externals.map((s) => ({
+      name: s.name,
+      scope: 'external',
+      source: s.source,
+      config: s.config as McpServerConfig,
+      roles: [],
+      characters: [],
+      health:
+        this.health.get(s.name)?.state === 'checking'
+          ? this.health.get(s.name)!
+          : {
+              state: s.health,
+              ...(s.message ? { message: s.message } : {}),
+              ...(this.externalCheckedAt ? { checkedAt: this.externalCheckedAt } : {}),
+            },
+    }));
+    return [...global, ...office, ...external].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   message(): McpServersLoaded {
@@ -116,6 +143,32 @@ export class McpLibrary {
       canEditGlobal: this.deps.registry !== undefined,
       ...(this.deps.registry ? { globalLabel: this.deps.registry.label } : {}),
     };
+  }
+
+  private isExternal(name: string): boolean {
+    return this.externals.some((s) => s.name === name);
+  }
+
+  /** List the CLI's other servers again (one listing at a time); a failed listing keeps the
+   *  last one. */
+  refreshExternal(): Promise<void> {
+    const list = this.deps.registry?.listExternal;
+    if (!list) return Promise.resolve();
+    this.refreshing ??= (async () => {
+      try {
+        this.externals = await list.call(this.deps.registry);
+        this.externalCheckedAt = Date.now();
+      } catch (err) {
+        console.warn("[Pixel Agents] Could not list the CLI's other MCP servers:", err);
+      } finally {
+        this.refreshing = null;
+        for (const [name, h] of this.health) {
+          if (h.state === 'checking' && this.isExternal(name)) this.health.delete(name);
+        }
+        this.announce();
+      }
+    })();
+    return this.refreshing;
   }
 
   private announce(): void {
@@ -138,6 +191,9 @@ export class McpLibrary {
       const config = parseMcpConfig(request.config);
       if (!config) return 'A local server needs a command; a remote one an http(s) or ws(s) URL.';
       const scope: McpScope = request.scope === 'office' ? 'office' : 'global';
+      if (typeof request.previousName === 'string' && this.isExternal(request.previousName)) {
+        return `“${request.previousName}” belongs to ${this.deps.registry?.label ?? 'the CLI'} itself: change it there.`;
+      }
       // No previous name: a new server. Else the one called so (renamed when it differs).
       const isNew = typeof request.previousName !== 'string' || !request.previousName;
       const previous = isNew ? name : (request.previousName as string);
@@ -145,7 +201,8 @@ export class McpLibrary {
       const file = readOfficeMcps();
       const wasGlobal = !isNew && globals.has(previous);
       const wasOffice = !isNew && file.servers.some((s) => s.name === previous);
-      const taken = (n: string) => globals.has(n) || file.servers.some((s) => s.name === n);
+      const taken = (n: string) =>
+        globals.has(n) || this.isExternal(n) || file.servers.some((s) => s.name === n);
       if ((isNew || name !== previous) && taken(name)) {
         return `A server is already called “${name}”.`;
       }
@@ -205,6 +262,9 @@ export class McpLibrary {
   /** Delete a server (a global one leaves the CLI's user scope). Null, else why not. */
   remove(name: string): Promise<string | null> {
     return this.serially(async () => {
+      if (this.isExternal(name)) {
+        return `“${name}” belongs to ${this.deps.registry?.label ?? 'the CLI'} itself: remove it there.`;
+      }
       const file = readOfficeMcps();
       try {
         if (this.globals().has(name)) {
@@ -247,6 +307,13 @@ export class McpLibrary {
   /** Check one server: `checking` at once, its result when it comes. */
   async check(name: string): Promise<void> {
     if (this.checking.has(name)) return;
+    if (this.isExternal(name)) {
+      // The CLI answers for these: ask it again (one listing checks them all).
+      this.health.set(name, { state: 'checking' });
+      this.announce();
+      await this.refreshExternal();
+      return;
+    }
     const server = this.servers().find((s) => s.name === name);
     if (!server) return;
     this.checking.add(name);
@@ -265,9 +332,12 @@ export class McpLibrary {
 
   /** Check every server a furniture shows, one after another. */
   async checkPlaced(): Promise<void> {
-    for (const name of new Set(Object.values(readOfficeMcps().placed))) {
+    const names = [...new Set(Object.values(readOfficeMcps().placed))];
+    // One listing answers for every external server placed.
+    if (names.some((n) => this.isExternal(n))) await this.refreshExternal();
+    for (const name of names) {
       if (this.disposed) return;
-      await this.check(name);
+      if (!this.isExternal(name)) await this.check(name);
     }
   }
 }

@@ -102,16 +102,17 @@ test.describe('Pets', () => {
     });
     narrator.check('petSpritesLoaded reached the client — pet assets delivered');
 
-    // The two bundled pets (claudio, gitcat) render as carousel thumbnails in
+    // The three bundled pets (claudio, gitcat, lio) render as carousel thumbnails in
     // alphabetical order, each titled with its manifest `name`. Asserting the
     // count + both names covers "loaded" and "manifest names" together.
     narrator.step('opening the layout editor → Pets tab');
     const carousel = await openPetsTab(frame);
-    await expect(carousel.locator('button')).toHaveCount(2);
-    narrator.check('carousel has exactly 2 pet thumbnails');
+    await expect(carousel.locator('button')).toHaveCount(3);
+    narrator.check('carousel has exactly 3 pet thumbnails');
     await expect(carousel.locator('button[title="Claudio"]')).toBeVisible();
     await expect(carousel.locator('button[title="Gitcat"]')).toBeVisible();
-    narrator.check('thumbnails titled "Claudio" and "Gitcat" — manifest names surfaced');
+    await expect(carousel.locator('button[title="Lio"]')).toBeVisible();
+    narrator.check('thumbnails titled "Claudio", "Gitcat" and "Lio" — manifest names surfaced');
   });
 
   test('placing a pet toggles it on/off and persists across a panel reload @area:pets', async ({

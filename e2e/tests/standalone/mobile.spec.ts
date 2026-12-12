@@ -268,8 +268,10 @@ test.describe('Standalone / mobile shell', () => {
     const row = panel.getByTestId('conversation-row').filter({ hasText: 'Phone bug hunt' });
     await expect(row).toBeVisible();
     await row.tap();
+    // A conversation belongs to no character: the panel closes and asks who resumes it.
+    await page.getByTestId('character-pick-option').first().tap();
 
-    // The panel closes, the agent is back, and the shell slides to its terminal.
+    // The agent is back, and the shell slides to its terminal.
     await expect(page.getByTitle('Agent 2', { exact: true })).toBeVisible({ timeout: 15_000 });
     await expectView(page, 'terminal');
     await expect(row).not.toBeInViewport();

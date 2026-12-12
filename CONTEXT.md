@@ -86,7 +86,7 @@ An agent whose CLI is running: every agent that is not asleep. The sidebar says 
 _Avoid_: online, running (ambiguous with active)
 
 **Wake**:
-Give a sleeping agent a process again: its session is resumed in a new terminal, under the same agent. Pressing it (character, card, conversation) or the monitor wakes it; so does a task for its role, which becomes the resumed session's first prompt.
+Give a sleeping agent a process again: its session is resumed in a new terminal, under the same agent (an asleep agent keeps its session and its character; only a past conversation, listed under a Directory, belongs to no character). Pressing it (character, card, conversation) or the monitor wakes it; so does a task for its role, which becomes the resumed session's first prompt.
 _Avoid_: restart, relaunch, revive
 
 ## Task Board
@@ -106,6 +106,10 @@ _Avoid_: project (that is a Directory), default character (the old per-Directory
 **One character, one session**:
 A character runs at most one agent at a time. A launch, or a task, wears a free character; with none free, nothing is launched and the task waits. Never a second copy of a character in other clothes for a launch the office makes (only agents it can't refuse, adopted ones, may repeat a look).
 _Avoid_: instance, clone
+
+**Conversation (past)**:
+A session's transcript listed under a Directory in the sidebar. It belongs to no character: any free character usable in that Directory can resume it, whatever skills that character loads on top; the user picks which, among the free ones, when resuming a conversation or starting a new session with the Directory's +. While its agent runs (live or Asleep) the sidebar shows the head of the character on it; an agent that leaves its session (closed) leaves the conversation behind, faceless; a live or Asleep agent keeps its session and its character.
+_Avoid_: session history tied to a character
 
 **Reset (a session)**:
 Start an agent's session over with an empty context, keeping the agent and its character (look, roles, skills). The old conversation stays in the history. What a session grown too big gets, since a character never runs a second one.
@@ -135,8 +139,16 @@ _Avoid_: template, preset, recurring task (nothing repeats on its own)
 Instructions an agent follows for a kind of work (how to deploy a project, how to run its tests), with a description saying when to use them: an Agent Skill as Claude Code reads it. Skills live in the skill library; a character has some, and every agent wearing it gets them when it starts or wakes.
 _Avoid_: prompt, macro, tool
 
+**Star / Reward**:
+A mark of the user's approval of a Character: one star given (+1) or taken back (-1, "disappointed"), optionally with a short reason. A character's stars (0 to 99, never below 0) and its last few changes belong to the Character, not to an agent's session, so they survive sleep, reset, relaunch and wake. Given and taken from the Character card.
+_Avoid_: score, points, karma, rating, reputation
+
+**Character card**:
+The small card a press on an agent's character opens above its head: name, roles, status, stars with the + / - buttons and a reason field, its current task, tasks done, last star change and context gauge, and a button for the agent's own action (open its terminal, or Wake when Asleep). Not the Card bar's agent card, which is the agent's tab.
+_Avoid_: profile, popup, tooltip
+
 **Data folder**:
-Where Pixel Agents keeps what it remembers (layout, cast, task board, skills, settings, saved agents): `~/.pixel-agents`, or the folder given with `--data-dir` / `PIXEL_AGENTS_DATA_DIR`. Two data folders are two separate offices. The machine's hook scripts and the server registry stay in `~/.pixel-agents` whatever it is.
+Where Pixel Agents keeps what it remembers (layout, cast, task board, skills, stars, settings, saved agents): `~/.pixel-agents`, or the folder given with `--data-dir` / `PIXEL_AGENTS_DATA_DIR`. Two data folders are two separate offices. The machine's hook scripts and the server registry stay in `~/.pixel-agents` whatever it is.
 _Avoid_: profile, workspace, home (the folder it defaults to under)
 
 **Skill library**:
@@ -150,6 +162,10 @@ _Avoid_: MCP (fine in prose), connector, integration, plugin
 **Global MCP / Office MCP**:
 Who gets an MCP server. A global one is the CLI's own (Claude Code's user scope): every session has it, in the office or outside it, and Pixel Agents passes nothing. An office MCP is given to roles or characters and passed only to their agents when they start or wake, on top of the global ones. A new MCP server is global; narrowing it takes it out of the CLI's config, making it global again puts it back.
 _Avoid_: shared / private MCP, user MCP (the CLI's word for its scope), default MCP
+
+**External MCP**:
+An MCP server the CLI already has configured outside the office's reach (Claude Code: the account's claude.ai connectors, a plugin's server, a project's). Pixel Agents lists it read only with the light the CLI reports, can place it on an MCP server furniture, and never writes it: it is changed where the CLI keeps it.
+_Avoid_: imported MCP, connector (only claude.ai's own are connectors)
 
 ## Interaction
 

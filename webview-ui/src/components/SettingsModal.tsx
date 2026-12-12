@@ -6,6 +6,7 @@ import { isSoundEnabled, setSoundEnabled } from '../notificationSound.js';
 import { isBrowserRuntime } from '../runtime.js';
 import { transport } from '../transport/index.js';
 import { useUsageBridge } from '../usage/useUsageBridge.js';
+import { PasswordSetting } from './PasswordSetting.js';
 import { Button } from './ui/Button.js';
 import { Checkbox } from './ui/Checkbox.js';
 import { MenuItem } from './ui/MenuItem.js';
@@ -274,6 +275,7 @@ export function SettingsModal({
           onChange={onToggleShowHostDirectories}
         />
         <Checkbox label="Debug View" checked={isDebugMode} onChange={onToggleDebugMode} />
+        <PasswordSetting />
       </Modal>
       {usageBridge && (
         <Modal

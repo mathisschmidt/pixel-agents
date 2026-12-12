@@ -35,6 +35,7 @@ export type ServerMessage =
   | WallTilesLoaded
   | CarpetTilesLoaded
   | OfficeAccess
+  | PasswordStatus
   | SettingsLoaded
   | BypassPermissionsUpdated
   | HooksStatus
@@ -50,7 +51,9 @@ export type ServerMessage =
   | DirectorySuggestions
   | ConversationsLoaded
   | ConversationSearchResults
+  | ConversationDeleted
   | TasksLoaded
+  | RewardsLoaded
   | AgentAsleep
   | AgentSessionReset
   | MonitorSnapshot
@@ -74,6 +77,7 @@ export type ClientMessage =
   | SaveAgentSeats
   | SaveLayout
   | SaveCharacterProfiles
+  | SetPassword
   | SetSoundEnabled
   | SetLastSeenVersion
   | SetAlwaysShowLabels
@@ -100,10 +104,12 @@ export type ClientMessage =
   | RequestConversations
   | SearchConversations
   | ResumeConversation
+  | DeleteConversation
   | AddTask
   | UpdateTask
   | RemoveTask
   | LaunchTaskWriter
+  | RewardCharacter
   | WakeAgent
   | SleepAgent
   | ResetAgentSession
@@ -395,6 +401,12 @@ export interface OfficeAccess {
   readOnly: boolean;
 }
 
+export interface PasswordStatus {
+  type: 'passwordStatus';
+  enabled: boolean;
+  error?: string;
+}
+
 export interface SettingsLoaded {
   type: 'settingsLoaded';
   soundEnabled: boolean;
@@ -535,6 +547,12 @@ export interface FoundConversation {
   conversation: Conversation;
 }
 
+export interface ConversationDeleted {
+  type: 'conversationDeleted';
+  sessionId: string;
+  error?: string;
+}
+
 export interface TasksLoaded {
   type: 'tasksLoaded';
   tasks: Task[];
@@ -552,6 +570,24 @@ export interface Task {
 }
 
 export type TaskState = 'todo' | 'doing' | 'waiting' | 'done';
+
+export interface RewardsLoaded {
+  type: 'rewardsLoaded';
+  rewards: Record<string, CharacterReward>;
+}
+
+export interface CharacterReward {
+  stars: number;
+  history: RewardEntry[];
+}
+
+export interface RewardEntry {
+  delta: RewardDelta;
+  reason?: string;
+  at: number;
+}
+
+export type RewardDelta = 1 | -1;
 
 export interface AgentAsleep {
   type: 'agentAsleep';
@@ -662,9 +698,10 @@ export interface McpServer {
   roles: string[];
   characters: string[];
   health: McpHealth;
+  source?: string;
 }
 
-export type McpScope = 'global' | 'office';
+export type McpScope = 'global' | 'office' | 'external';
 
 export interface McpServerConfig {
   type?: string;
@@ -769,6 +806,11 @@ export interface SaveCharacterProfiles {
   profiles: CharacterProfile[];
   saveId: string;
   items?: WardrobeItem[];
+}
+
+export interface SetPassword {
+  type: 'setPassword';
+  password: string;
 }
 
 export interface SetSoundEnabled {
@@ -911,6 +953,13 @@ export interface ResumeConversation {
   type: 'resumeConversation';
   sessionId: string;
   directoryPath: string;
+  palette?: number;
+}
+
+export interface DeleteConversation {
+  type: 'deleteConversation';
+  sessionId: string;
+  directoryPath: string;
 }
 
 export interface AddTask {
@@ -937,6 +986,13 @@ export interface RemoveTask {
 export interface LaunchTaskWriter {
   type: 'launchTaskWriter';
   directoryPath?: string;
+}
+
+export interface RewardCharacter {
+  type: 'rewardCharacter';
+  characterId: string;
+  delta: RewardDelta;
+  reason?: string;
 }
 
 export interface WakeAgent {

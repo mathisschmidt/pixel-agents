@@ -202,6 +202,31 @@ export class HookEventHandler {
           return;
         }
       }
+      // A CLI that names its own sessions (it cannot be handed an id): the agent the office
+      // launched in this directory, still without a session, takes the id the CLI chose.
+      // shortcut: two agents launched into one directory at once may swap ids; the cwd is
+      // all the hook says, upgrade if the CLI ever reports its pid or lets a launch name the id.
+      if (this.provider.assignsOwnSessionId && cwd) {
+        for (const [id, agent] of this.agents) {
+          if (
+            agent.asleep ||
+            agent.isExternal ||
+            !agent.cwd ||
+            this.sessionRouter.hasSession(agent.sessionId) ||
+            !pathsMatch(agent.cwd, cwd)
+          ) {
+            continue;
+          }
+          agent.sessionId = event.session_id;
+          this.registerAgent(event.session_id, id);
+          agent.hookDelivered = true;
+          this.agents.persist();
+          console.log(
+            `[Pixel Agents] Hook: Agent ${id} - session ${sid}... adopted from SessionStart`,
+          );
+          return;
+        }
+      }
       // /clear or /resume: reassign existing agent to new session
       if (normEvent.source === 'clear' || normEvent.source === 'resume') {
         const projectDir = transcriptPath ? path.dirname(transcriptPath) : cwd;

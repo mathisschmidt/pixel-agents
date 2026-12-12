@@ -35,6 +35,10 @@ import {
   type FurniturePanel,
   OFFICE_CANVAS_TEST_ID,
 } from './constants.js';
+import {
+  CharacterPickModal,
+  type CharacterPickTarget,
+} from './conversations/CharacterPickModal.js';
 import type { ConversationSearchScope } from './conversations/ConversationList.js';
 import { ConversationSearch } from './conversations/ConversationSearch.js';
 import { ConversationSidebar } from './conversations/ConversationSidebar.js';
@@ -89,6 +93,11 @@ const editorState = new EditorState();
 // Installed only under the e2e harness so they never patch prototypes or grow
 // unbounded logs in a real user's session.
 if (isE2E) installTestHooks(officeStateRef);
+
+/** The Directory at `path` as the server lists it (a stranger one still launches by its path). */
+function directoryNamed(directories: readonly Directory[], path: string): Directory {
+  return directories.find((d) => d.path === path) ?? { name: path, path, source: 'user' };
+}
 
 function getOfficeState(): OfficeState {
   if (!officeStateRef.current) {
@@ -271,6 +280,29 @@ function App() {
     },
     [launchIntoDirectory],
   );
+  // A conversation belongs to no character: pressing a past one, or a Directory's +, asks who
+  // takes it (only free characters are offered); the pick then resumes or launches.
+  const [characterPick, setCharacterPick] = useState<CharacterPickTarget | null>(null);
+  const pickForResume = useCallback(
+    (sessionId: string, directoryPath: string) =>
+      setCharacterPick({ directory: directoryNamed(directories, directoryPath), sessionId }),
+    [directories],
+  );
+  const pickForNewSession = useCallback(
+    (directory: { name: string; path: string }) => setCharacterPick({ directory }),
+    [],
+  );
+  const onCharacterPicked = useCallback(
+    (target: CharacterPickTarget, palette: number) => {
+      setCharacterPick(null);
+      if (target.sessionId !== undefined) {
+        resumeAndFocus(target.sessionId, target.directory.path, palette);
+      } else {
+        launchChecked(directoryNamed(directories, target.directory.path), palette);
+      }
+    },
+    [directories, resumeAndFocus, launchChecked],
+  );
   const wakeFromPhone = useCallback(
     (agentId: number) => wakeIfAsleep(getOfficeState(), agentId, terminalDrawer.expectLaunch),
     [terminalDrawer.expectLaunch],
@@ -419,21 +451,28 @@ function App() {
   // pixel→tile geometry — the handlers still own undo/dirty/rebuild; for specs
   // that drive the real canvas gesture instead, getTileCenter projects a tile
   // to canvas CSS pixels with the renderer's own zoom + pan. Guarded on isE2E.
+  const {
+    handleEditorTileAction,
+    handleEditorEraseAction,
+    handleDrop,
+    zoom: editorZoom,
+    panRef: editorPanRef,
+  } = editor;
   useEffect(() => {
     if (!isE2E || typeof window === 'undefined') return;
     const hooks = (window.__pixelAgentsTestHooks ??= {});
-    hooks.editorTileAction = (col, row) => editor.handleEditorTileAction(col, row);
-    hooks.editorEraseAction = (col, row) => editor.handleEditorEraseAction(col, row);
+    hooks.editorTileAction = (col, row) => handleEditorTileAction(col, row);
+    hooks.editorEraseAction = (col, row) => handleEditorEraseAction(col, row);
     hooks.editorDrop = (uid, col, row, duplicate = false) =>
-      editor.handleDrop(uid, col, row, { duplicate });
+      handleDrop(uid, col, row, { duplicate });
     hooks.getTileCenter = (col, row) => {
       const canvas = document.querySelector(`[data-testid="${OFFICE_CANVAS_TEST_ID}"]`);
       if (!canvas) return null;
       const projection = overlayProjection(
         getOfficeState().getLayout(),
         canvas.getBoundingClientRect(),
-        editor.zoom,
-        editor.panRef.current,
+        editorZoom,
+        editorPanRef.current,
         window.devicePixelRatio || 1,
       );
       return {
@@ -443,11 +482,11 @@ function App() {
     };
     hooks.getShowAreas = () => effectiveShowAreas;
   }, [
-    editor.handleEditorTileAction,
-    editor.handleEditorEraseAction,
-    editor.handleDrop,
-    editor.zoom,
-    editor.panRef,
+    handleEditorTileAction,
+    handleEditorEraseAction,
+    handleDrop,
+    editorZoom,
+    editorPanRef,
     effectiveShowAreas,
   ]);
 
@@ -799,6 +838,7 @@ function App() {
               zoom={editor.zoom}
               panRef={editor.panRef}
               onCloseAgent={handleCloseAgent}
+              onOpenAgent={handleClick}
               alwaysShowOverlay={alwaysShowOverlay}
             />
           </div>
@@ -953,12 +993,13 @@ function App() {
             {hasSidebar && (
               <ConversationSidebar
                 open={sidebar.open}
-                onResume={resumeAndFocus}
+                onResume={pickForResume}
                 onOpenAgent={openAgentFromSidebar}
                 statusFor={terminalDrawer.statusFor}
                 isSettingsOpen={isSettingsOpen}
                 onToggleSettings={() => setIsSettingsOpen((v) => !v)}
                 onSearch={setConversationSearch}
+                onNewSession={pickForNewSession}
               />
             )}
 
@@ -1070,19 +1111,26 @@ function App() {
             swipeRef={menu.swipe}
             onOpenSettings={() => setIsSettingsOpen(true)}
             showConversations={terminalAvailable}
-            onResume={resumeAndFocus}
+            onResume={pickForResume}
             onOpenAgent={mobileShell.openAgent}
             statusFor={terminalDrawer.statusFor}
             onSearch={setConversationSearch}
+            onNewSession={pickForNewSession}
           />
         )}
+
+        <CharacterPickModal
+          target={characterPick}
+          onPick={onCharacterPicked}
+          onClose={() => setCharacterPick(null)}
+        />
 
         {/* Every conversation, searched (the sidebar's search field, "See all"). */}
         <ConversationSearch
           scope={conversationSearch}
           onClose={() => setConversationSearch(null)}
           onResume={(sessionId, directoryPath) => {
-            resumeAndFocus(sessionId, directoryPath);
+            pickForResume(sessionId, directoryPath);
             if (isMobile) menu.close();
           }}
           onOpenAgent={(agentId) => {

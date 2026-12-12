@@ -27,9 +27,9 @@ import { MAX_CHARACTER_REPEAT, TERMINAL_REQUIRES_TOKEN_REASON } from './constant
 import {
   conversationLimitsFrom,
   conversationQueryFrom,
+  deleteConversation,
   listConversations,
   liveSessions,
-  recordConversationLooks,
   resumeRequest,
   searchConversations,
 } from './conversations.js';
@@ -44,11 +44,13 @@ import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { handleMcpClientMessage, type McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
 import { getPaletteCount } from './paletteAssigner.js';
+import type { PasswordGate } from './passwordGate.js';
 import type { ConsentEffects } from './providers/hook/consentExecutor.js';
 import { applyConsentChoice } from './providers/hook/consentExecutor.js';
 import { hooksConsentRequest } from './providers/hook/consentGate.js';
-import { claudeProvider, hookProviderById, hookProviders } from './providers/index.js';
+import { hookProviderById, hookProviders, launchProvider } from './providers/index.js';
 import { recentCharactersMessage, recordCharacterUse } from './recentCharacters.js';
+import { handleRewardClientMessage, rewardsLoadedMessage } from './rewards/rewards.js';
 import { handleSkillClientMessage, skillsLoadedMessage } from './skills/skillLibrary.js';
 import { handleQuickTaskClientMessage, quickTasksLoadedMessage } from './taskBoard/quickTasks.js';
 import { handleTaskClientMessage, tasksLoadedMessage } from './taskBoard/taskBoard.js';
@@ -115,6 +117,8 @@ export interface ClientMessageContext {
   monitor?: AgentMonitor;
   /** The MCP servers (standalone): the CLI's global ones and the office's. */
   mcp?: McpLibrary;
+  /** Given to token holders only: a logged-in visitor cannot touch the password. */
+  passwords?: PasswordGate;
 }
 
 // ── Setting key constants (mirror adapters/vscode/constants.ts) ──
@@ -130,9 +134,8 @@ const KEY_SHOW_HOST_DIRECTORIES = 'pixel-agents.showHostDirectories';
 
 /** The provider whose conversations the sidebar lists and resumes: the first
  *  that names them and can launch (HookProvider.conversationTitle). */
-const conversationProvider = hookProviders.find(
-  (provider) => provider.conversationTitle && provider.buildLaunchCommand,
-);
+const findConversationProvider = () =>
+  hookProviders.find((provider) => provider.conversationTitle && provider.buildLaunchCommand);
 
 /**
  * This host's own Directory contribution: the directory the server was started
@@ -197,6 +200,16 @@ export function handleClientMessage(
     return;
   }
 
+  if (msg.type === 'setPassword') {
+    const { passwords } = ctx;
+    if (!passwords || typeof msg.password !== 'string') return;
+    void passwords.set(msg.password).then((error) => {
+      if (error) send({ type: 'passwordStatus', enabled: passwords.enabled(), error });
+    });
+    return;
+  }
+
+  const conversationProvider = findConversationProvider();
   switch (msg.type) {
     case 'webviewReady':
       handleWebviewReady(send, ctx);
@@ -216,7 +229,7 @@ export function handleClientMessage(
       // One character, one session: with nobody free to wear, the office is told why.
       const refused = launchRefusedReply(send, directoryPath);
       const launched = launchStandaloneAgent(
-        { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider },
+        { store, runtime, ptyManager: ctx.ptyManager, provider: launchProvider() },
         {
           directoryPath,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
@@ -238,6 +251,11 @@ export function handleClientMessage(
       // Shared with the VS Code adapter: every change is broadcast as tasksLoaded, which the
       // task dispatcher hears too.
       handleTaskClientMessage(msg, (message) => store.broadcast(message));
+      break;
+
+    case 'rewardCharacter':
+      // Stars belong to the character; shared with the VS Code adapter.
+      handleRewardClientMessage(msg, (message) => store.broadcast(message));
       break;
 
     case 'saveQuickTask':
@@ -267,7 +285,7 @@ export function handleClientMessage(
       // The writer is an agent in a terminal of the office: standalone only, like launchAgent.
       if (!runtime || !ctx.ptyManager || !ctx.packageRoot) break;
       launchStandaloneAgent(
-        { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider },
+        { store, runtime, ptyManager: ctx.ptyManager, provider: launchProvider() },
         {
           directoryPath: msg.directoryPath as string | undefined,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
@@ -285,7 +303,7 @@ export function handleClientMessage(
       // Standalone: a fresh session for an agent whose process this server runs.
       if (!runtime || !ctx.ptyManager || typeof msg.id !== 'number') break;
       resetAgentSession(
-        { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider },
+        { store, runtime, ptyManager: ctx.ptyManager, provider: launchProvider() },
         msg.id,
         { bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false },
       );
@@ -296,7 +314,7 @@ export function handleClientMessage(
     case 'sleepAgent': {
       // Standalone: only agents whose process this server runs sleep and wake.
       if (!runtime || !ctx.ptyManager || typeof msg.id !== 'number') break;
-      const deps = { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider };
+      const deps = { store, runtime, ptyManager: ctx.ptyManager, provider: launchProvider() };
       if (msg.type === 'sleepAgent') putAgentToSleep(deps, msg.id);
       else
         wakeAgent(deps, msg.id, {
@@ -349,20 +367,34 @@ export function handleClientMessage(
       if (!runtime || !ctx.ptyManager || !conversationProvider) break;
       const resume = resumeRequest(store, conversationProvider, msg);
       if (!resume) break;
-      launchStandaloneAgent(
+      // The user picks who resumes it (a conversation belongs to no character).
+      const picked = rosterPick(msg.palette, getPaletteCount());
+      const launched = launchStandaloneAgent(
         { store, runtime, ptyManager: ctx.ptyManager, provider: conversationProvider },
         {
           directoryPath: resume.directoryPath,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
-          palette: resume.look?.palette,
+          palette: picked,
           onRefused: launchRefusedReply(send, resume.directoryPath),
           resume: {
             sessionId: resume.sessionId,
             transcript: resume.transcript,
-            seatId: resume.look?.seatId,
           },
         },
       );
+      if (launched === null) break;
+      const recent = recordCharacterUse(picked);
+      if (recent) store.broadcast(recent);
+      break;
+    }
+
+    case 'deleteConversation': {
+      if (!ctx.ptyManager || !conversationProvider || typeof msg.sessionId !== 'string') break;
+      const error = deleteConversation(store, conversationProvider, msg);
+      // Deleted: every office lists its conversations again. Refused: the asker hears why.
+      if (error === null)
+        store.broadcast({ type: 'conversationDeleted', sessionId: msg.sessionId });
+      else send({ type: 'conversationDeleted', sessionId: msg.sessionId, error });
       break;
     }
 
@@ -450,8 +482,6 @@ export function handleClientMessage(
           }
         }
         adapter?.saveSeats(seats);
-        // Kept per session, so a resumed conversation comes back as it was.
-        recordConversationLooks(store, seats);
       }
       break;
 
@@ -599,7 +629,7 @@ export function handleClientMessage(
         broadcast: (message) => store.broadcast(message),
         reply: send,
         suggestions: () =>
-          collectDirectorySuggestions(claudeProvider, shownHostDirectoriesFor(ctx)),
+          collectDirectorySuggestions(launchProvider(), shownHostDirectoriesFor(ctx)),
       });
       break;
 
@@ -632,7 +662,7 @@ async function applyHooksPreference(
       // The runtime's single hooksEnabled ref gates the CLAUDE scanners; it
       // follows only the Claude provider until the scanners grow per-provider
       // awareness alongside the Settings UI.
-      if (ctx.runtime && provider.id === claudeProvider.id) {
+      if (ctx.runtime && provider.id === launchProvider().id) {
         ctx.runtime.hooksEnabled.current = enabled;
       }
     }
@@ -671,7 +701,7 @@ function standaloneConsentEffects(
       // Durable writes are the executor's own atomic recordHooksDecline; this
       // only mirrors the live runtime ref the CLAUDE scanners read, so another
       // provider's answer can never flip Claude's fallback behavior.
-      if (ctx.runtime && provider.id === claudeProvider.id) {
+      if (ctx.runtime && provider.id === launchProvider().id) {
         ctx.runtime.hooksEnabled.current = false;
       }
     },
@@ -701,8 +731,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // 1. Provider capabilities (must arrive before any agent messages)
   send({
     type: 'providerCapabilities',
-    readingTools: [...claudeProvider.readingTools],
-    subagentToolNames: [...claudeProvider.subagentToolNames],
+    readingTools: [...launchProvider().readingTools],
+    subagentToolNames: [...launchProvider().subagentToolNames],
   });
 
   // 1b. Terminal availability. Gates the whole terminal UI (the + Agent button
@@ -730,6 +760,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   send(recentCharactersMessage());
   send({ ...tasksLoadedMessage() });
   send({ ...quickTasksLoadedMessage() });
+  send({ ...rewardsLoadedMessage() });
   send({ ...skillsLoadedMessage() });
   // The MCP servers (their configs may hold secrets: privileged offices only).
   if (ctx.privileged === true && ctx.mcp) send({ ...ctx.mcp.message() });
@@ -917,7 +948,7 @@ function settingsSnapshot(adapter: StateAdapter | undefined) {
     // A single boolean carrying the CLAUDE provider's preference until the
     // Settings UI grows a per-provider list -- its sole webview reader is the
     // hooks tooltip gate.
-    hooksEnabled: getHooksEnabled(claudeProvider.id),
+    hooksEnabled: getHooksEnabled(launchProvider().id),
     hooksInfoShown: adapter?.getSetting(KEY_HOOKS_INFO_SHOWN, false) ?? false,
     externalAssetDirectories: readConfig().externalAssetDirectories,
     showAreas: adapter?.getSetting(KEY_SHOW_AREAS, false) ?? false,

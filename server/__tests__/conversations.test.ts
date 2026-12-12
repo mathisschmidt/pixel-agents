@@ -10,11 +10,10 @@ import { AgentStateStore } from '../src/agentStateStore.js';
 import { CONVERSATIONS_LIMIT_MAX } from '../src/constants.js';
 import {
   conversationLimitsFrom,
-  conversationLook,
   conversationQueryFrom,
+  deleteConversation,
   listConversations,
   liveSessions,
-  recordConversationLooks,
   resumeRequest,
   searchConversations,
 } from '../src/conversations.js';
@@ -24,8 +23,8 @@ import { conversationTitle } from '../src/providers/hook/claude/conversationTitl
 
 /**
  * The sidebar's recent conversations: Claude's own titles read off the
- * transcripts, each Directory's newest five, and the look an agent wore kept
- * per session so a resume brings the same character back.
+ * transcripts, each Directory's newest five. A conversation belongs to no
+ * character: a listed one carries no look, and a resume asks for none.
  */
 
 const line = (record: Record<string, unknown>) => JSON.stringify(record) + '\n';
@@ -117,8 +116,8 @@ describe('conversations', () => {
     // Agent 3 runs Chat 2 and agent 4 a session too new to have a title.
     transcript(uuid(10), line({ type: 'user' }), 60_000 / 2);
     const live = new Map([
-      [uuid(2), { agentId: 3, palette: 4, repeat: 0 }],
-      [uuid(10), { agentId: 4, palette: 1, repeat: 1 }],
+      [uuid(2), { agentId: 3 }],
+      [uuid(10), { agentId: 4 }],
     ]);
     const [listed] = listConversations([directory], provider, live);
     expect(listed.name).toBe('Web');
@@ -145,7 +144,7 @@ describe('conversations', () => {
       'Chat 1',
       'New conversation',
     ]);
-    expect(all.conversations.at(-3)).toMatchObject({ agentId: 3, palette: 4, repeat: 0 });
+    expect(all.conversations.at(-3)).toMatchObject({ agentId: 3 });
     expect(all.more).toBeUndefined();
   });
 
@@ -256,26 +255,21 @@ describe('conversations', () => {
     });
   });
 
-  it('remembers what an agent wore and where it sat, under its session', () => {
-    const store = new AgentStateStore();
-    store.set(
-      4,
-      createAgentState({
-        id: 4,
-        sessionId: uuid(1),
-        projectDir,
-        jsonlFile: path.join(projectDir, `${uuid(1)}.jsonl`),
-        isExternal: false,
-        palette: 2,
-        repeat: 1,
-      }),
-    );
-    recordConversationLooks(store, { '4': { seatId: 'chair-3' }, '99': { seatId: 'x' } });
-    expect(conversationLook(uuid(1))).toMatchObject({ palette: 2, repeat: 1, seatId: 'chair-3' });
-
+  it('shows who is on a live conversation, and no character on a past one', () => {
     transcript(uuid(1), line({ type: 'ai-title', aiTitle: 'Seated' }), 1);
-    const [listed] = listConversations([directory], provider, new Map());
-    expect(listed.conversations[0]).toMatchObject({ palette: 2, repeat: 1 });
+    const live = new Map([[uuid(1), { agentId: 4, palette: 2, repeat: 1 }]]);
+    const [listed] = listConversations([directory], provider, live);
+    expect(listed.conversations[0]).toEqual({
+      sessionId: uuid(1),
+      title: 'Seated',
+      updatedAt: expect.any(Number),
+      palette: 2,
+      repeat: 1,
+      agentId: 4,
+    });
+    const [past] = listConversations([directory], provider, new Map());
+    expect(past.conversations[0].palette).toBeUndefined();
+    expect(past.conversations[0].repeat).toBeUndefined();
   });
 
   describe('title cache', () => {
@@ -337,6 +331,63 @@ describe('conversations', () => {
     });
   });
 
+  describe('deleteConversation', () => {
+    const running = (sessionId: string) =>
+      createAgentState({
+        id: 7,
+        sessionId,
+        projectDir,
+        jsonlFile: path.join(projectDir, `${sessionId}.jsonl`),
+        isExternal: false,
+        palette: 2,
+        repeat: 0,
+      });
+
+    it('deletes the transcript, what Claude keeps beside it', () => {
+      const store = new AgentStateStore();
+      store.set(7, running(uuid(1)));
+      store.delete(7);
+      const file = transcript(uuid(1), line({ type: 'ai-title', aiTitle: 'Old' }), 1);
+      const beside = path.join(projectDir, uuid(1), 'subagents');
+      fs.mkdirSync(beside, { recursive: true });
+      fs.writeFileSync(path.join(beside, 'agent-a.jsonl'), '');
+      const history = path.join(os.homedir(), '.claude', 'file-history', uuid(1));
+      fs.mkdirSync(history, { recursive: true });
+      const todos = path.join(os.homedir(), '.claude', 'todos');
+      fs.mkdirSync(todos, { recursive: true });
+      fs.writeFileSync(path.join(todos, `${uuid(1)}-agent-${uuid(1)}.json`), '[]');
+      fs.writeFileSync(path.join(todos, `${uuid(2)}-agent-${uuid(2)}.json`), '[]');
+      const other = transcript(uuid(2), line({ type: 'ai-title', aiTitle: 'Keep' }), 2);
+
+      expect(deleteConversation(store, provider, { sessionId: uuid(1), directoryPath: '/w' })).toBe(
+        null,
+      );
+      expect(fs.existsSync(file)).toBe(false);
+      expect(fs.existsSync(path.join(projectDir, uuid(1)))).toBe(false);
+      expect(fs.existsSync(history)).toBe(false);
+      expect(fs.readdirSync(todos)).toEqual([`${uuid(2)}-agent-${uuid(2)}.json`]);
+      expect(fs.existsSync(other)).toBe(true);
+      const listed = listConversations([directory], provider, new Map());
+      expect(listed[0].conversations.map((c) => c.sessionId)).toEqual([uuid(2)]);
+    });
+
+    it('refuses a session an agent runs, a non-UUID id and a missing transcript', () => {
+      const store = new AgentStateStore();
+      const file = transcript(uuid(1), line({ type: 'ai-title', aiTitle: 'Live' }), 1);
+      store.set(7, running(uuid(1)));
+      expect(
+        deleteConversation(store, provider, { sessionId: uuid(1), directoryPath: '/w' }),
+      ).toMatch(/close the agent/);
+      expect(fs.existsSync(file)).toBe(true);
+      expect(
+        deleteConversation(store, provider, { sessionId: '../x', directoryPath: '/w' }),
+      ).not.toBe(null);
+      expect(
+        deleteConversation(store, provider, { sessionId: uuid(9), directoryPath: '/w' }),
+      ).toMatch(/gone/);
+    });
+  });
+
   describe('resumeRequest', () => {
     const agent = (id: number, sessionId: string, spawnToolUseId?: string) =>
       createAgentState({
@@ -350,17 +401,13 @@ describe('conversations', () => {
         spawnToolUseId,
       });
 
-    it('resumes an existing transcript wearing its remembered look', () => {
+    it('resumes an existing transcript, whatever character wore it before', () => {
       const store = new AgentStateStore();
-      store.set(4, agent(4, uuid(1)));
-      recordConversationLooks(store, { '4': { seatId: 'chair-3' } });
-      store.delete(4);
       const file = transcript(uuid(1), line({ type: 'ai-title', aiTitle: 'Back' }), 1);
       expect(resumeRequest(store, provider, { sessionId: uuid(1), directoryPath: '/w' })).toEqual({
         sessionId: uuid(1),
         directoryPath: '/w',
         transcript: file,
-        look: expect.objectContaining({ palette: 4, repeat: 0, seatId: 'chair-3' }),
       });
     });
 
@@ -450,13 +497,5 @@ describe('conversations', () => {
       [uuid(1), { agentId: 3, palette: 2, repeat: 0 }],
       [uuid(2), { agentId: 6, palette: 4, repeat: 0 }],
     ]);
-
-    recordConversationLooks(store, {
-      '3': { seatId: 'lead-chair' },
-      '5': { seatId: 'teammate-chair' },
-      '6': { seatId: 'own-chair' },
-    });
-    expect(conversationLook(uuid(1))).toMatchObject({ seatId: 'lead-chair' });
-    expect(conversationLook(uuid(2))).toMatchObject({ palette: 4, seatId: 'own-chair' });
   });
 });

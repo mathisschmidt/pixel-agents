@@ -57,6 +57,22 @@ export function charactersOfDirectory(
   return out;
 }
 
+/** The characters a launch or resume into the Directory at `directoryPath` can be given: offered
+ *  there (global, or attached to it) and worn by no agent, as palettes in the cast's order. */
+export function freeCharactersFor(
+  profiles: readonly CharacterProfile[],
+  paletteCount: number,
+  worn: ReadonlySet<number>,
+  directoryPath: string,
+  key: PathKey = defaultPathKey,
+): number[] {
+  const out: number[] = [];
+  for (let p = 0; p < paletteCount; p++) {
+    if (!worn.has(p) && offeredIn(profiles[p], directoryPath, key)) out.push(p);
+  }
+  return out;
+}
+
 /** Every character attached to some Directory (palettes). */
 export function attachedCharacters(profiles: readonly CharacterProfile[]): Set<number> {
   const out = new Set<number>();

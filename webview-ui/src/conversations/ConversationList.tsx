@@ -15,7 +15,9 @@ import {
   MUGSHOT_CROP_SIDE_PX,
   RECENT_CONVERSATIONS_COUNT,
 } from '../constants.js';
+import { useLongPress } from '../hooks/useLongPress.js';
 import { prefersReducedMotion } from '../hooks/usePresence.js';
+import { DeleteConversationModal, type DeleteTarget } from './DeleteConversationModal.js';
 import { recentAcross } from './recent.js';
 import { timeAgo } from './timeAgo.js';
 import { type ConversationLimits, useConversations } from './useConversations.js';
@@ -33,6 +35,8 @@ interface ConversationListProps {
   roomy?: boolean;
   /** Open the search over every conversation (or one Directory's). */
   onSearch?: (scope: ConversationSearchScope) => void;
+  /** The + under a Directory pressed: start a new session there (the caller asks who). */
+  onNewSession?: (directory: { name: string; path: string }) => void;
 }
 
 /** Where a search looks: every Directory, or the one named. */
@@ -47,7 +51,7 @@ export interface ConversationSearchScope {
  * Directory's name), then each Directory's own last conversations under a
  * header that expands and collapses it (one open at a time, collapsed until
  * this viewer opens it; remembered per browser). Titled as the coding agent
- * titles them, each with a mug shot of the character its agent wore. One an
+ * titles them, a live one shows its character's head, a past one none: a conversation belongs to none. One an
  * agent in the office is running shows its status dot, and pressing it goes
  * to that agent; pressing a past one resumes it.
  */
@@ -58,6 +62,7 @@ export function ConversationList({
   statusFor,
   roomy = false,
   onSearch,
+  onNewSession,
 }: ConversationListProps) {
   /** What pressing a row does: a running one opens its agent, a past one resumes. */
   const press = (conversation: Conversation, directory: DirectoryConversations) => () =>
@@ -115,6 +120,7 @@ export function ConversationList({
               key={conversation.sessionId}
               conversation={conversation}
               where={directory.name}
+              directoryPath={directory.path}
               onPress={press(conversation, directory)}
               statusFor={statusFor}
               now={now}
@@ -134,6 +140,7 @@ export function ConversationList({
           press={press}
           statusFor={statusFor}
           roomy={roomy}
+          onNewSession={onNewSession && (() => onNewSession(directory))}
           onShowMore={() => showMore(directory.path)}
           onSearch={
             onSearch &&
@@ -228,6 +235,8 @@ interface SectionProps {
   onShowMore: () => void;
   /** Opens the search on this Directory's conversations. */
   onSearch?: () => void;
+  /** Starts a new session in this Directory. */
+  onNewSession?: () => void;
 }
 
 function DirectorySection({
@@ -240,6 +249,7 @@ function DirectorySection({
   roomy,
   onShowMore,
   onSearch,
+  onNewSession,
 }: SectionProps) {
   const { conversations } = directory;
   const empty = conversations.length === 0;
@@ -271,40 +281,48 @@ function DirectorySection({
       </button>
       <Unfold open={expanded}>
         {/* A rule along the bottom: where its drawer ends. */}
-        {directory.conversations.length === 0 ? (
-          <p className="m-0 px-10 py-4 border-b-2 border-border text-xs text-text-muted">
-            No conversations
-          </p>
-        ) : (
-          <div className="py-2 border-b-2 border-border">
-            {directory.conversations.map((conversation) => (
-              <ConversationRow
-                key={conversation.sessionId}
-                conversation={conversation}
-                onPress={press(conversation, directory)}
-                statusFor={statusFor}
-                now={now}
-                roomy={roomy}
-              />
-            ))}
-            {(directory.more || onSearch) && (
-              <div className="flex items-center justify-between gap-8 pl-8 pr-6 pt-2 pb-2">
-                {directory.more ? (
-                  <TextButton testId="conversations-show-more" onPress={onShowMore}>
-                    {`Show ${CONVERSATIONS_SHOW_MORE_STEP} more`}
-                  </TextButton>
-                ) : (
-                  <span />
-                )}
-                {onSearch && (
-                  <TextButton testId="conversations-directory-search" onPress={onSearch}>
-                    See all
-                  </TextButton>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+        <div className="py-2 border-b-2 border-border">
+          {empty && <p className="m-0 px-10 py-4 text-xs text-text-muted">No conversations</p>}
+          {directory.conversations.map((conversation) => (
+            <ConversationRow
+              key={conversation.sessionId}
+              conversation={conversation}
+              directoryPath={directory.path}
+              onPress={press(conversation, directory)}
+              statusFor={statusFor}
+              now={now}
+              roomy={roomy}
+            />
+          ))}
+          {onNewSession && (
+            <button
+              type="button"
+              data-testid="conversation-new-session"
+              onClick={onNewSession}
+              title={`New session in ${directory.name}`}
+              aria-label={`New session in ${directory.name}`}
+              className={`w-full flex items-center justify-center ${roomy ? 'py-6' : 'py-3'} bg-transparent border-2 border-dashed border-border rounded-none cursor-pointer text-text-muted hover:text-text`}
+            >
+              <PixelIcon name="plus" scale={1} />
+            </button>
+          )}
+          {(directory.more || onSearch) && (
+            <div className="flex items-center justify-between gap-8 pl-8 pr-6 pt-2 pb-2">
+              {directory.more ? (
+                <TextButton testId="conversations-show-more" onPress={onShowMore}>
+                  {`Show ${CONVERSATIONS_SHOW_MORE_STEP} more`}
+                </TextButton>
+              ) : (
+                <span />
+              )}
+              {onSearch && (
+                <TextButton testId="conversations-directory-search" onPress={onSearch}>
+                  See all
+                </TextButton>
+              )}
+            </div>
+          )}
+        </div>
       </Unfold>
     </section>
   );
@@ -370,53 +388,83 @@ export interface RowProps {
   conversation: Conversation;
   /** The Directory's name, shown under the title (the Recent section). */
   where?: string;
+  /** The Directory it is listed under: a past one can then be deleted
+   *  (right-click, or a long press on a phone). */
+  directoryPath?: string;
   onPress: () => void;
   statusFor: ConversationListProps['statusFor'];
   now: number;
   roomy: boolean;
 }
 
-export function ConversationRow({ conversation, where, onPress, statusFor, now, roomy }: RowProps) {
-  const { title, updatedAt, palette, repeat, agentId } = conversation;
+export function ConversationRow({
+  conversation,
+  where,
+  directoryPath,
+  onPress,
+  statusFor,
+  now,
+  roomy,
+}: RowProps) {
+  const { sessionId, title, updatedAt, palette, repeat, agentId } = conversation;
   const status = agentId !== undefined ? statusFor(agentId) : null;
+  // A running one has an agent to close first; a past one can be deleted.
+  const deletable = agentId === undefined && directoryPath !== undefined;
+  const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
+  const askDelete = () => {
+    if (deletable && directoryPath !== undefined) setDeleting({ sessionId, title, directoryPath });
+  };
+  const longPress = useLongPress(askDelete, deletable);
   return (
-    <button
-      type="button"
-      data-testid="conversation-row"
-      onClick={onPress}
-      title={agentId !== undefined ? `Go to "${title}"` : `Resume "${title}"`}
-      className={`w-full flex items-center gap-8 px-10 ${roomy ? 'py-8' : where ? 'py-3' : 'py-5'} bg-transparent border-none rounded-none cursor-pointer text-left text-text hover:bg-btn-bg`}
-    >
-      <span className="shrink-0 flex" style={{ width: MUGSHOT_CROP_SIDE_PX }}>
-        {palette !== undefined ? (
-          <CharacterMugShot palette={palette} repeat={repeat ?? 0} zoom={1} />
-        ) : (
-          // Never seen in the office: it gets a character when it resumes.
-          <span
-            aria-hidden="true"
-            className="border-2 border-dashed border-border"
-            style={{ width: MUGSHOT_CROP_SIDE_PX, height: MUGSHOT_CROP_SIDE_PX }}
-          />
-        )}
-      </span>
-      {/* leading-none: the pixel font's line height opens a wide gap
+    <>
+      <button
+        type="button"
+        data-testid="conversation-row"
+        {...longPress.handlers}
+        onClick={() => {
+          if (!longPress.consumeClick()) onPress();
+        }}
+        onContextMenu={
+          deletable
+            ? (e) => {
+                e.preventDefault();
+                askDelete();
+              }
+            : undefined
+        }
+        title={
+          agentId !== undefined
+            ? `Go to "${title}"`
+            : `Resume "${title}"${deletable ? ' (right-click to delete)' : ''}`
+        }
+        className={`w-full flex items-center gap-8 px-10 ${roomy ? 'py-8' : where ? 'py-3' : 'py-5'} bg-transparent border-none rounded-none cursor-pointer text-left text-text hover:bg-btn-bg`}
+      >
+        <span className="shrink-0 flex" style={{ width: MUGSHOT_CROP_SIDE_PX }}>
+          {/* A live one shows who is on it; a past one belongs to no character. */}
+          {palette !== undefined && (
+            <CharacterMugShot palette={palette} repeat={repeat ?? 0} zoom={1} />
+          )}
+        </span>
+        {/* leading-none: the pixel font's line height opens a wide gap
           between the title and its Directory. */}
-      <span className="flex-1 min-w-0 flex flex-col leading-none">
-        <span className="text-sm overflow-hidden text-ellipsis whitespace-nowrap">{title}</span>
-        {where && (
-          <span className="-mt-1 text-2xs text-text-muted overflow-hidden text-ellipsis whitespace-nowrap">
-            {where}
-          </span>
-        )}
-      </span>
-      <RowTrail
-        running={agentId !== undefined}
-        status={status}
-        at={updatedAt}
-        now={now}
-        testId="conversation-status"
-      />
-    </button>
+        <span className="flex-1 min-w-0 flex flex-col leading-none">
+          <span className="text-sm overflow-hidden text-ellipsis whitespace-nowrap">{title}</span>
+          {where && (
+            <span className="-mt-1 text-2xs text-text-muted overflow-hidden text-ellipsis whitespace-nowrap">
+              {where}
+            </span>
+          )}
+        </span>
+        <RowTrail
+          running={agentId !== undefined}
+          status={status}
+          at={updatedAt}
+          now={now}
+          testId="conversation-status"
+        />
+      </button>
+      {deletable && <DeleteConversationModal target={deleting} onClose={() => setDeleting(null)} />}
+    </>
   );
 }
 

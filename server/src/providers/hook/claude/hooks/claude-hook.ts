@@ -30,6 +30,14 @@ function hookDebug(line: string): void {
   }
 }
 
+/** Which provider's route the event goes to: `node claude-hook.js <provider> <event>`. Claude's
+ *  own entries pass nothing (its payload names its event and session); Copilot's camelCase
+ *  payload names neither, so its entries pass the event, and the script fills both in. */
+const PROVIDER_ID_PATTERN = /^[a-z0-9-]+$/;
+const argProvider = process.argv[2];
+const providerId = argProvider && PROVIDER_ID_PATTERN.test(argProvider) ? argProvider : 'claude';
+const argEvent = process.argv[3];
+
 async function main(): Promise<void> {
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
@@ -40,6 +48,11 @@ async function main(): Promise<void> {
   } catch {
     hookDebug('exit reason=bad-stdin');
     process.exit(0);
+  }
+
+  if (argEvent && typeof data.hook_event_name !== 'string') data.hook_event_name = argEvent;
+  if (typeof data.session_id !== 'string' && typeof data.sessionId === 'string') {
+    data.session_id = data.sessionId;
   }
 
   const eventName = (data.hook_event_name as string | undefined) ?? '?';
@@ -62,7 +75,7 @@ async function main(): Promise<void> {
   await Promise.all(
     servers.map((server) =>
       postToServer(server, {
-        path: `${HOOK_API_PREFIX}/claude`,
+        path: `${HOOK_API_PREFIX}/${providerId}`,
         body,
         label,
         debug: hookDebug,

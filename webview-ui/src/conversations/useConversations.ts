@@ -11,8 +11,10 @@ import { transport } from '../transport/index.js';
  *  conversation leaves the list), left (it joins), a reconnect resynced, an
  *  agent's turn started or ended (its transcript now exists, or its title
  *  was written — the desktop sidebar stays open, so nothing else would ask),
- *  or a Directory was added, renamed or removed (one section per Directory). */
+ *  a Directory was added, renamed or removed (one section per Directory), or
+ *  a conversation was deleted (from any office). */
 const REFRESH_ON = new Set([
+  'conversationDeleted',
   'agentCreated',
   'agentClosed',
   'existingAgents',
@@ -76,8 +78,12 @@ export function useConversations(
   return list;
 }
 
-/** Resume a past conversation: the server relaunches it as the character its
- *  agent wore (an agentCreated follows, then its terminal). */
-export function resumeConversation(sessionId: string, directoryPath: string): void {
-  transport.send({ type: 'resumeConversation', sessionId, directoryPath });
+/** Resume a past conversation: the server relaunches it under the character
+ *  picked (an agentCreated follows, then its terminal). */
+export function resumeConversation(
+  sessionId: string,
+  directoryPath: string,
+  palette?: number,
+): void {
+  transport.send({ type: 'resumeConversation', sessionId, directoryPath, palette });
 }

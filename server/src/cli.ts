@@ -42,13 +42,17 @@ import { FileStateAdapter } from './fileStateAdapter.js';
 import { hostDirectory } from './hostDirectory.js';
 import { McpLibrary } from './mcp/mcpLibrary.js';
 import { AgentMonitor } from './monitor/monitor.js';
+import { removePasswordFile } from './passwordGate.js';
 import {
-  claudeProvider,
+  bundledProviderIds,
   copyHookScript,
   hookProviderById,
   hookProviders,
+  launchProvider,
+  selectHookProvider,
 } from './providers/index.js';
 import { QuitGuard, quitWarning } from './quitGuard.js';
+import { watchRewards } from './rewards/rewards.js';
 import { PixelAgentsServer } from './server.js';
 import { watchTasks } from './taskBoard/taskBoard.js';
 import { TaskDispatcher } from './taskBoard/taskDispatcher.js';
@@ -86,6 +90,8 @@ export interface CliArgs {
   allowedHosts: string[];
   /** --rotate-token: replace the persisted server token before starting. */
   rotateToken: boolean;
+  /** --remove-password: the recovery path for a forgotten password; then exit. */
+  removePassword: boolean;
   /** --pty-host (development only): keep the agents' terminals in a separate
    *  long-lived process, so restarting the server doesn't end them. */
   ptyHost: boolean;
@@ -94,6 +100,8 @@ export interface CliArgs {
   /** --sleep-after <minutes>: how long an agent stays Done before its process is ended
    *  (it sleeps; its session stays). 0 = never. */
   sleepAfterMinutes: number;
+  /** --provider <id>: the coding CLI the office runs its agents on (default claude). */
+  providerId: string;
   /** --data-dir <path>: where the data is kept (default ~/.pixel-agents; see dataDir.ts). */
   dataDir?: string;
 }
@@ -109,8 +117,10 @@ export function parseArgs(argv: string[]): CliArgs {
     terminal: true,
     allowedHosts: [],
     rotateToken: false,
+    removePassword: false,
     ptyHost: false,
     sleepAfterMinutes: DEFAULT_SLEEP_AFTER_MINUTES,
+    providerId: 'claude',
   };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--port' || argv[i] === '-p') {
@@ -145,6 +155,8 @@ export function parseArgs(argv: string[]): CliArgs {
       i++;
     } else if (argv[i] === '--rotate-token') {
       args.rotateToken = true;
+    } else if (argv[i] === '--remove-password') {
+      args.removePassword = true;
     } else if (argv[i] === '--no-terminal') {
       args.terminal = false;
     } else if (argv[i] === '--pty-host') {
@@ -161,6 +173,15 @@ export function parseArgs(argv: string[]): CliArgs {
         throw new CliArgsError('--data-dir needs a folder: --data-dir ~/my-office');
       }
       args.dataDir = resolveDataDir(raw);
+      i++;
+    } else if (argv[i] === '--provider') {
+      const raw = argv[i + 1];
+      if (raw === undefined || !bundledProviderIds.includes(raw)) {
+        throw new CliArgsError(
+          `Invalid --provider "${raw ?? ''}": expected one of ${bundledProviderIds.join(', ')}.`,
+        );
+      }
+      args.providerId = raw;
       i++;
     } else if (argv[i] === '--sleep-after') {
       const raw = argv[i + 1];
@@ -183,6 +204,8 @@ Options:
                         it, only localhost and a specific --host are privileged
   --rotate-token        Replace the server token. Every URL that carried the
                         old one (bookmarks, other devices) stops working
+  --remove-password     Remove the office's password (set in Settings), then exit.
+                        A running server notices at once
   --no-terminal         Disable the embedded terminal (watch agents only; no
                         launching or attaching from the browser)
   --pty-host            Development only: run agents' terminals in a separate
@@ -197,6 +220,9 @@ Options:
                         Put an agent to sleep once it stays Done this long: its
                         process ends, its session stays, and it wakes for a task
                         or when pressed (default: ${DEFAULT_SLEEP_AFTER_MINUTES}; 0 = never)
+  --provider <id>       The coding CLI the office runs its agents on: claude
+                        (default) or copilot (GitHub Copilot CLI: status from
+                        hooks alone; no Teammates, skills, MCP list or usage bars)
   --help                Show this help message`);
       process.exit(0);
     }
@@ -323,6 +349,14 @@ async function main(): Promise<void> {
     console.error(`[Pixel Agents] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
+  if (args.removePassword) {
+    console.log(
+      removePasswordFile()
+        ? '[Pixel Agents] Password removed.'
+        : '[Pixel Agents] No password was set.',
+    );
+    return;
+  }
   // Before anything reads the data: every reader asks dataDir(), which reads this.
   if (args.dataDir) process.env[DATA_DIR_ENV] = args.dataDir;
   if (process.env[DATA_DIR_ENV]) console.log(`[Pixel Agents] Data folder: ${dataDir()}`);
@@ -366,6 +400,7 @@ async function main(): Promise<void> {
   );
   // So is the task board.
   const tasksWatcher = watchTasks((message) => store.broadcast(message));
+  const rewardsWatcher = watchRewards((message) => store.broadcast(message));
 
   // ── Create server ──
   const server = new PixelAgentsServer();
@@ -377,9 +412,13 @@ async function main(): Promise<void> {
   });
   terminals = ptyManager;
 
+  // The CLI this office runs on (the consent ask, the launches and the hook route follow it).
+  selectHookProvider(args.providerId);
+  const activeProvider = launchProvider();
+
   try {
     // Create runtime first (before server.start, so we can pass it in)
-    const runtime = new AgentRuntime(store, claudeProvider);
+    const runtime = new AgentRuntime(store, activeProvider);
 
     // Agents whose terminals outlived the last server (--pty-host): back in
     // the office before any browser connects.
@@ -387,24 +426,24 @@ async function main(): Promise<void> {
       store,
       runtime,
       ptyManager,
-      provider: claudeProvider,
+      provider: activeProvider,
     });
     if (reattached.length > 0) {
       console.log(`[Pixel Agents] Reattached ${reattached.length} running agent(s)`);
     }
 
     // Agents that were asleep when the last server stopped: back in the office, asleep.
-    const launchDeps = { store, runtime, ptyManager, provider: claudeProvider };
+    const launchDeps = { store, runtime, ptyManager, provider: activeProvider };
     const sleeping = restoreSleepingAgents(launchDeps);
     if (sleeping.length > 0) {
       console.log(`[Pixel Agents] ${sleeping.length} agent(s) back asleep`);
     }
     // The monitor: every agent's process and tokens, every project's tokens.
-    const monitor = new AgentMonitor(store, claudeProvider, () => ptyManager);
+    const monitor = new AgentMonitor(store, activeProvider, () => ptyManager);
     // The MCP servers: Claude Code's global ones and the office's, each checked on demand,
     // and the ones the office's MCP_SERVER furniture show now and then.
     const mcp = new McpLibrary({
-      registry: claudeProvider.userMcps,
+      registry: activeProvider.userMcps,
       broadcast: (message) => store.broadcast({ ...message }),
     });
     mcp.start();
@@ -424,7 +463,7 @@ async function main(): Promise<void> {
         store,
         runtime,
         ptyManager,
-        provider: claudeProvider,
+        provider: activeProvider,
         hostDirectories: () => [hostDirectory()],
         bypassPermissions: () => adapter.getSetting(KEY_BYPASS_PERMISSIONS, false),
       }),
@@ -450,7 +489,7 @@ async function main(): Promise<void> {
         // neither copy it nor be blocked by it.
         grantHooksConsent(provider.id);
         if (
-          provider.id === claudeProvider.id &&
+          provider.id === activeProvider.id &&
           !copyHookScriptOrReport(packageRoot, ' (user toggle)')
         ) {
           return;
@@ -543,14 +582,14 @@ async function main(): Promise<void> {
     // Sync runtime refs with persisted settings BEFORE first scan tick. The
     // runtime's single hooksEnabled ref follows the Claude provider until the
     // scanners grow per-provider awareness alongside the Settings UI.
-    runtime.hooksEnabled.current = getHooksEnabled(claudeProvider.id);
+    runtime.hooksEnabled.current = getHooksEnabled(activeProvider.id);
     runtime.watchAllSessions.current = adapter.getSetting('pixel-agents.watchAllSessions', false);
 
     // Install hooks on startup if the persisted setting says so — gated on the
     // one-time consent to modify ~/.claude/settings.json.
     if (runtime.hooksEnabled.current) {
-      let consent = getHooksConsent(claudeProvider.id) === 'granted';
-      if (!consent && (await claudeProvider.areHooksInstalled())) {
+      let consent = getHooksConsent(activeProvider.id) === 'granted';
+      if (!consent && (await activeProvider.areHooksInstalled())) {
         // Our hooks are already installed and already firing — a pre-consent
         // version put them there. Grant and continue with NO prompt: the
         // install below is the 14 -> 12 migration, and it only ever REDUCES
@@ -559,16 +598,16 @@ async function main(): Promise<void> {
         // this user no protection they do not already have, so they are not
         // asked. A fresh install still is, in full — in the browser UI, when a
         // tokened client connects (clientMessageHandler's webviewReady).
-        grantHooksConsent(claudeProvider.id);
+        grantHooksConsent(activeProvider.id);
         consent = true;
       }
       if (!consent) {
         console.log(
-          '[Pixel Agents] Hooks not installed: modifying ~/.claude/settings.json needs one-time approval — open the URL below to review and approve it.',
+          '[Pixel Agents] Hooks not installed: changing the CLI hook settings needs one-time approval — open the URL below to review and approve it.',
         );
       } else if (copyHookScriptOrReport(packageRoot)) {
         try {
-          await claudeProvider.installHooks(`http://127.0.0.1:${config.port}`, config.token);
+          await activeProvider.installHooks(`http://127.0.0.1:${config.port}`, config.token);
           console.log('[Pixel Agents] Hooks installed');
         } catch (err) {
           console.error(`[Pixel Agents] ${err instanceof Error ? err.message : String(err)}`);
@@ -584,7 +623,8 @@ async function main(): Promise<void> {
 
     // Start scanning for external sessions (Claude running in user's terminal)
     const cwd = process.cwd();
-    const dirs = claudeProvider.getSessionDirs?.(cwd);
+    // Only a CLI whose transcripts the office reads has any to scan for.
+    const dirs = activeProvider.sessionFilePattern ? activeProvider.getSessionDirs?.(cwd) : [];
     if (dirs && dirs[0]) {
       const projectDir = dirs[0];
       console.log(`[Pixel Agents] Scanning project dir: ${projectDir}`);
@@ -626,6 +666,7 @@ async function main(): Promise<void> {
       // tasks stay with them; the next server hands them back if they're gone for good.
       taskDispatcher.dispose();
       tasksWatcher.dispose();
+      rewardsWatcher.dispose();
       sleepScheduler.dispose();
       monitor.dispose();
       mcp.dispose();

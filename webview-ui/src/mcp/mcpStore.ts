@@ -121,7 +121,9 @@ export function healthText(server: McpServer): string {
   const { health } = server;
   switch (health.state) {
     case 'ok':
-      return `Answers · ${health.tools ?? 0} ${health.tools === 1 ? 'tool' : 'tools'}`;
+      return health.tools === undefined
+        ? 'Answers'
+        : `Answers · ${health.tools} ${health.tools === 1 ? 'tool' : 'tools'}`;
     case 'checking':
       return 'Checking…';
     case 'auth':

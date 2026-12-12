@@ -113,6 +113,7 @@ components:
         - $ref: '#/components/schemas/CarpetTilesLoaded'
         # Settings & config
         - $ref: '#/components/schemas/OfficeAccess'
+        - $ref: '#/components/schemas/PasswordStatus'
         - $ref: '#/components/schemas/SettingsLoaded'
         - $ref: '#/components/schemas/BypassPermissionsUpdated'
         - $ref: '#/components/schemas/HooksStatus'
@@ -129,8 +130,11 @@ components:
         - $ref: '#/components/schemas/DirectorySuggestions'
         - $ref: '#/components/schemas/ConversationsLoaded'
         - $ref: '#/components/schemas/ConversationSearchResults'
+        - $ref: '#/components/schemas/ConversationDeleted'
         # Task board
         - $ref: '#/components/schemas/TasksLoaded'
+        # Rewards (a character's stars)
+        - $ref: '#/components/schemas/RewardsLoaded'
         # Agents asleep, and the monitor
         - $ref: '#/components/schemas/AgentAsleep'
         - $ref: '#/components/schemas/AgentSessionReset'
@@ -162,6 +166,7 @@ components:
         - $ref: '#/components/schemas/SaveAgentSeats'
         - $ref: '#/components/schemas/SaveLayout'
         - $ref: '#/components/schemas/SaveCharacterProfiles'
+        - $ref: '#/components/schemas/SetPassword'
         - $ref: '#/components/schemas/SetSoundEnabled'
         - $ref: '#/components/schemas/SetLastSeenVersion'
         - $ref: '#/components/schemas/SetAlwaysShowLabels'
@@ -188,10 +193,12 @@ components:
         - $ref: '#/components/schemas/RequestConversations'
         - $ref: '#/components/schemas/SearchConversations'
         - $ref: '#/components/schemas/ResumeConversation'
+        - $ref: '#/components/schemas/DeleteConversation'
         - $ref: '#/components/schemas/AddTask'
         - $ref: '#/components/schemas/UpdateTask'
         - $ref: '#/components/schemas/RemoveTask'
         - $ref: '#/components/schemas/LaunchTaskWriter'
+        - $ref: '#/components/schemas/RewardCharacter'
         - $ref: '#/components/schemas/WakeAgent'
         - $ref: '#/components/schemas/SleepAgent'
         - $ref: '#/components/schemas/ResetAgentSession'
@@ -1140,6 +1147,60 @@ components:
           type: string
           description: The Directory the launch was for, when it named one.
 
+    RewardsLoaded:
+      description: |
+        The stars every rewarded character has (~/.pixel-agents/rewards.json, shared by every
+        office on the host), by the character's permanent id: stars belong to the character,
+        not to an agent's session. Sent on `webviewReady`, and broadcast after every change.
+        A character with none is absent. Stars stay between 0 and 99.
+      type: object
+      additionalProperties: false
+      required: [type, rewards]
+      properties:
+        type:
+          const: rewardsLoaded
+        rewards:
+          type: object
+          description: Character id → its stars.
+          additionalProperties:
+            $ref: '#/components/schemas/CharacterReward'
+
+    CharacterReward:
+      description: What one character has earned.
+      type: object
+      additionalProperties: false
+      required: [stars, history]
+      properties:
+        stars:
+          type: integer
+          minimum: 0
+          maximum: 99
+        history:
+          type: array
+          description: The newest changes, oldest first (at most 20).
+          items:
+            $ref: '#/components/schemas/RewardEntry'
+
+    RewardDelta:
+      description: One star given (1) or taken (-1).
+      type: integer
+      enum: [1, -1]
+
+    RewardEntry:
+      description: One star given (+1) or taken (-1).
+      type: object
+      additionalProperties: false
+      required: [delta, at]
+      properties:
+        delta:
+          $ref: '#/components/schemas/RewardDelta'
+        reason:
+          type: string
+          description: Why, when the user typed one (at most 80 characters).
+        at:
+          type: number
+          description: When (ms since the epoch).
+
     TasksLoaded:
       description: |
         Every task on the task board (~/.pixel-agents/tasks.json, shared by every office on
@@ -1322,6 +1383,22 @@ components:
           type: boolean
           description: It has older past conversations than the ones listed (the sidebar offers to show more).
 
+    ConversationDeleted:
+      description: >-
+        The answer to `deleteConversation`. Deleted: broadcast to every
+        office (each lists the conversations again). Not deleted: to its
+        sender only, with `error` saying why.
+      type: object
+      additionalProperties: false
+      required: [type, sessionId]
+      properties:
+        type:
+          const: conversationDeleted
+        sessionId:
+          type: string
+        error:
+          type: string
+
     ConversationSearchResults:
       description: >-
         The answer to `searchConversations`, to its sender only: the
@@ -1376,7 +1453,7 @@ components:
           description: When the transcript last changed, in ms since the epoch.
         palette:
           type: integer
-          description: The character the conversation's agent wears (running) or wore, when the office saw it.
+          description: The character wearing the agent running it right now; absent for a past conversation (it belongs to no character).
         repeat:
           type: integer
         agentId:
@@ -1404,6 +1481,22 @@ components:
     # would otherwise pass through this discriminated union and the store's
     # broadcast fan-out (which would also leak one agent's output to every
     # connected client). See docs/design/standalone-terminal.md.
+
+    PasswordStatus:
+      description: >-
+        Whether password protection is on. Standalone only, and only to token
+        holders: its absence hides the setting. `error` says why a change was
+        not saved.
+      type: object
+      additionalProperties: false
+      required: [type, enabled]
+      properties:
+        type:
+          const: passwordStatus
+        enabled:
+          type: boolean
+        error:
+          type: string
 
     OfficeAccess:
       description: >-
@@ -1569,6 +1662,19 @@ components:
             saved items as they are.
           items:
             $ref: '#/components/schemas/WardrobeItem'
+
+    SetPassword:
+      description: >-
+        Set or change the office's password; empty removes it. Honoured from
+        token holders only, never from a password session.
+      type: object
+      additionalProperties: false
+      required: [type, password]
+      properties:
+        type:
+          const: setPassword
+        password:
+          type: string
 
     SetSoundEnabled:
       type: object
@@ -1938,15 +2044,40 @@ components:
 
     ResumeConversation:
       description: >-
-        Resume a past conversation in a new terminal: the agent comes back
-        wearing the character it wore, in the seat it sat in when that seat is
-        free. Ignored when an agent in the office is already running it.
+        Resume a past conversation in a new terminal, under the character
+        picked (a conversation belongs to no character). Ignored when an agent
+        in the office is already running it.
       type: object
       additionalProperties: false
       required: [type, sessionId, directoryPath]
       properties:
         type:
           const: resumeConversation
+        sessionId:
+          type: string
+        directoryPath:
+          type: string
+          description: Path of the Directory the conversation was listed under.
+        palette:
+          type: integer
+          minimum: 0
+          description: >-
+            Character the agent wears, as for launchAgent. It must be free and
+            offered in the Directory, else the launch is refused (and the asker
+            told why). Absent, the Directory's default characters apply.
+
+    DeleteConversation:
+      description: >-
+        Delete a past conversation for good: its transcript and what the
+        coding agent keeps beside it are removed from disk, so it can never
+        be resumed. Refused while an agent in the office runs it. Answered
+        with `conversationDeleted`.
+      type: object
+      additionalProperties: false
+      required: [type, sessionId, directoryPath]
+      properties:
+        type:
+          const: deleteConversation
         sessionId:
           type: string
         directoryPath:
@@ -1963,6 +2094,26 @@ components:
           const: setShowAreas
         enabled:
           type: boolean
+
+    RewardCharacter:
+      description: |
+        Give a character a star (`delta` 1) or take one (-1), with an optional short reason.
+        Refused (nothing changes, nothing is answered) when the character id is not valid or
+        the change would go below 0 or above 99 stars. Answered with `rewardsLoaded` to every
+        office.
+      type: object
+      additionalProperties: false
+      required: [type, characterId, delta]
+      properties:
+        type:
+          const: rewardCharacter
+        characterId:
+          type: string
+          description: The character's permanent id.
+        delta:
+          $ref: '#/components/schemas/RewardDelta'
+        reason:
+          type: string
 
     AddTask:
       description: Put a new task on the task board, in To do.
@@ -2537,9 +2688,12 @@ components:
       description: |
         Who gets an MCP server. `global`: the CLI's own user scope, every session of it.
         `office`: the office passes it at launch to the agents whose character is listed, or
-        has one of the listed roles.
+        has one of the listed roles. `external`: already configured in the CLI outside the
+        office's reach (a claude.ai connector, a plugin's server, a project's); every session
+        that can has it. The office lists it, checks it and shows its light, and changes
+        nothing about it.
       type: string
-      enum: [global, office]
+      enum: [global, office, external]
 
     McpServerConfig:
       description: |
@@ -2616,6 +2770,11 @@ components:
             type: string
         health:
           $ref: '#/components/schemas/McpHealth'
+        source:
+          type: string
+          description: |
+            For an `external` server, where the CLI got it from ("claude.ai", "plugin",
+            "project", "local").
 
     CharacterProfile:
       description: |

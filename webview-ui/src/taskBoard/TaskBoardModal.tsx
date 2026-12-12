@@ -84,19 +84,19 @@ export function TaskBoardModal({
   // The task opened to read and change (its id), shown in place of the columns.
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const openTask = openTaskId ? tasks.find((t) => t.id === openTaskId) : undefined;
-  // A room's board: its role preset, its tasks shown (every room's on demand).
+  // A room's board: its role preset and its tasks shown first; the filter ('' = every task) can
+  // then be switched to any role or to all.
   const roomRole = room?.role?.trim() ?? '';
-  const [everyRoom, setEveryRoom] = useState(false);
+  const [filter, setFilter] = useState('');
   useEffect(() => {
     if (!isOpen) return;
     setRole(roomRole);
-    setEveryRoom(false);
+    setFilter(roomRole);
     setOpenTaskId(null);
   }, [isOpen, room, roomRole]);
-  const shownTasks =
-    roomRole && !everyRoom
-      ? tasks.filter((t) => normalizeRole(t.role) === normalizeRole(roomRole))
-      : tasks;
+  const shownTasks = filter
+    ? tasks.filter((t) => normalizeRole(t.role) === normalizeRole(filter))
+    : tasks;
 
   // The roles the cast has, one spelling each: what a task can be put up for.
   const roles = useMemo(() => {
@@ -179,35 +179,40 @@ export function TaskBoardModal({
           a role nobody in the office has gets an agent. Give characters a role in the Characters
           view.
         </p>
-        {room && (
-          <p
-            className="text-sm text-text-muted m-0 flex flex-wrap items-center gap-6"
-            data-testid="task-board-room"
-          >
-            {roomRole ? (
-              <span>
-                This is the {room.name} room's board: new tasks go to its role,{' '}
-                <span className="text-text">{roomRole}</span>
-                {everyRoom ? ', and every room’s tasks are shown.' : ', and it shows its tasks.'}
-              </span>
-            ) : (
-              <span>
-                This board stands in the {room.name} room, which has no role yet: give it one in the
-                layout editor's Areas.
-              </span>
-            )}
-            {roomRole && (
-              <Button
-                size="sm"
-                variant={everyRoom ? 'active' : 'ghost'}
-                aria-pressed={everyRoom}
-                onClick={() => setEveryRoom((v) => !v)}
-              >
-                Every room's tasks
-              </Button>
-            )}
+        {room && !roomRole && (
+          <p className="text-sm text-text-muted m-0" data-testid="task-board-room">
+            This board stands in the {room.name} room, which has no role yet: give it one in the
+            layout editor's Areas.
           </p>
         )}
+        <div
+          className="flex flex-wrap items-center gap-4"
+          role="group"
+          aria-label="Filter tasks by role"
+          data-testid="task-board-filter"
+        >
+          <span className="text-sm text-text-muted">Show:</span>
+          <Button
+            size="sm"
+            variant={filter ? 'ghost' : 'active'}
+            aria-pressed={!filter}
+            onClick={() => setFilter('')}
+          >
+            All
+          </Button>
+          {roles.map((r) => (
+            <Button
+              key={r}
+              size="sm"
+              variant={normalizeRole(filter) === normalizeRole(r) ? 'active' : 'ghost'}
+              aria-pressed={normalizeRole(filter) === normalizeRole(r)}
+              onClick={() => setFilter(r)}
+            >
+              {r}
+              {normalizeRole(r) === normalizeRole(roomRole) ? ' (room)' : ''}
+            </Button>
+          ))}
+        </div>
 
         {!readOnly && !openTask && (
           <QuickTaskBar

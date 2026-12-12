@@ -1,11 +1,14 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 
+import { starsOf } from '../../../../core/src/rewards.js';
+import { useCast } from '../../characters/castStore.js';
 import { Button } from '../../components/ui/Button.js';
 import { PixelIcon } from '../../components/ui/PixelIcon.js';
 import {
   BUBBLE_FADE_DURATION_SEC,
   BUBBLE_SITTING_OFFSET_PX,
   BUBBLE_VERTICAL_OFFSET_PX,
+  CHARACTER_CARD_GAP_PX,
   CHARACTER_SITTING_OFFSET_PX,
   CONTEXT_GAUGE_GAP_PX,
   CONTEXT_GAUGE_HEIGHT_PX,
@@ -19,6 +22,9 @@ import {
   TOOL_OVERLAY_VERTICAL_OFFSET,
 } from '../../constants.js';
 import type { SubagentCharacter } from '../../hooks/useExtensionMessages.js';
+import { CharacterCard } from '../../rewards/CharacterCard.js';
+import { useRewards } from '../../rewards/rewardStore.js';
+import { StarCount } from '../../rewards/StarCount.js';
 import { ContextBar } from '../ContextBar.js';
 import { contextLeft } from '../contextGauge.js';
 import type { OfficeState } from '../engine/officeState.js';
@@ -50,6 +56,8 @@ interface ToolOverlayProps {
   zoom: number;
   panRef: React.RefObject<{ x: number; y: number }>;
   onCloseAgent: (id: number) => void;
+  /** The character card's action: open the agent's terminal, or wake it when asleep. */
+  onOpenAgent: (id: number) => void;
   alwaysShowOverlay: boolean;
 }
 
@@ -116,8 +124,11 @@ export function ToolOverlay({
   zoom,
   panRef,
   onCloseAgent,
+  onOpenAgent,
   alwaysShowOverlay,
 }: ToolOverlayProps) {
+  const cast = useCast();
+  const rewards = useRewards();
   const [, setTick] = useState(0);
   useEffect(() => {
     let rafId = 0;
@@ -302,6 +313,13 @@ export function ToolOverlay({
         const contextRatio = ch.contextTokens / ch.maxContextTokens;
         const showContextGauge = !isSub && ch.contextReported === true;
 
+        // Stars belong to the character (its permanent id), so they show for every agent
+        // wearing it. The character card opens on a press on the character (the canvas
+        // sets cardAgentId) and shows while that agent stays selected.
+        const characterId = isSub ? undefined : cast.profiles[ch.palette]?.id;
+        const stars = starsOf(rewards, characterId);
+        const showCard = !isSub && isSelected && officeState.cardAgentId === id;
+
         return (
           <Fragment key={id}>
             {bubbleNode}
@@ -319,6 +337,18 @@ export function ToolOverlay({
               data-testid="agent-overlay"
               data-agent-id={id}
             >
+              {showCard && (
+                <div style={{ marginBottom: CHARACTER_CARD_GAP_PX }}>
+                  <CharacterCard
+                    agentId={id}
+                    character={ch}
+                    onOpenAgent={onOpenAgent}
+                    onClose={() => {
+                      if (officeState.cardAgentId === id) officeState.cardAgentId = null;
+                    }}
+                  />
+                </div>
+              )}
               <div className="flex items-center border-border px-8 pt-2 pb-4 gap-5 pixel-panel whitespace-nowrap max-w-2xs">
                 {dotColor && (
                   <span
@@ -327,6 +357,9 @@ export function ToolOverlay({
                   />
                 )}
                 <div className="flex flex-col gap-0 overflow-hidden">
+                  {stars > 0 && (
+                    <StarCount characterId={characterId} stars={stars} className="self-start" />
+                  )}
                   {teamRoleLabel && (
                     <span
                       className="overflow-hidden text-ellipsis block leading-none"

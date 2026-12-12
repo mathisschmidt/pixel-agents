@@ -20,9 +20,9 @@ export function useLaunchActions(expectLaunch: () => void) {
     [expectLaunch],
   );
   const resume = useCallback(
-    (sessionId: string, directoryPath: string) => {
+    (sessionId: string, directoryPath: string, palette?: number) => {
       expectLaunch();
-      resumeConversation(sessionId, directoryPath);
+      resumeConversation(sessionId, directoryPath, palette);
     },
     [expectLaunch],
   );

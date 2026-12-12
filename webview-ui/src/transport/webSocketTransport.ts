@@ -3,8 +3,10 @@ import {
   TRANSPORT_STATE_CONNECTING,
   TRANSPORT_STATE_DISCONNECTED,
   TRANSPORT_STATE_RECONNECTING,
+  WS_CLOSE_LOCKED,
 } from '../../../core/src/constants.js';
 import type { ClientMessage, ServerMessage } from '../../../core/src/messages.js';
+import { setLocked } from './passwordStore.js';
 import { reconnectDelayMs } from './reconnectBackoff.js';
 import type { MessageTransport, TransportState } from './types.js';
 
@@ -78,7 +80,13 @@ export class WebSocketTransport implements MessageTransport {
       }
     };
 
-    this.ws.onclose = () => {
+    this.ws.onclose = (event?: CloseEvent) => {
+      // A password is required: retrying cannot help, the password screen takes over.
+      if (event?.code === WS_CLOSE_LOCKED) {
+        this.dispose();
+        setLocked();
+        return;
+      }
       if (!this.disposed) {
         this.setState(TRANSPORT_STATE_RECONNECTING);
         this.scheduleReconnect();

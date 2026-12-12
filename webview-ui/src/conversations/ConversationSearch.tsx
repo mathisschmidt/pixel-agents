@@ -90,6 +90,17 @@ function SearchBody({
   // Ask; take only the answer to the latest question.
   useEffect(() => {
     const unsubscribe = transport.onMessage((msg) => {
+      // Deleted (from any office): it leaves the results at once.
+      if (msg.type === 'conversationDeleted' && !msg.error) {
+        setAnswer(
+          (prev) =>
+            prev && {
+              ...prev,
+              results: prev.results.filter((r) => r.conversation.sessionId !== msg.sessionId),
+            },
+        );
+        return;
+      }
       if (msg.type !== 'conversationSearchResults') return;
       if (msg.query !== sent || msg.directoryPath !== directoryPath || msg.limit !== limit) return;
       setAnswer({ ...msg, directoryPath: msg.directoryPath, receivedAt: Date.now() });
@@ -167,6 +178,7 @@ function SearchBody({
             key={conversation.sessionId}
             conversation={conversation}
             where={directory ? undefined : directoryName}
+            directoryPath={path}
             onPress={() => {
               if (conversation.agentId !== undefined) onOpenAgent(conversation.agentId);
               else onResume(conversation.sessionId, path);

@@ -18,13 +18,15 @@
 
 import type { FastifyInstance } from 'fastify';
 
-import { TERMINAL_WS_PREFIX } from '../../../core/src/constants.js';
+import { TERMINAL_WS_PREFIX, WS_CLOSE_LOCKED } from '../../../core/src/constants.js';
 import { encodeTerminalFrame, parseClientFrame } from '../../../core/src/terminalFrames.js';
 import {
   WS_CLOSE_FORBIDDEN_ORIGIN,
   WS_CLOSE_NO_SESSION,
+  WS_CLOSE_RECONNECT,
   WS_CLOSE_UNAUTHORIZED,
 } from '../constants.js';
+import type { PasswordGate } from '../passwordGate.js';
 import { isAllowedWebSocketOrigin, standaloneHandshakeVerdict } from '../wsAuth.js';
 import type { TerminalSessions } from './terminalSessions.js';
 
@@ -33,6 +35,8 @@ export interface TerminalRoutesOptions {
   /** Host names a privileged handshake may arrive under (wsAuth.privilegedHostnames). */
   allowedHostnames: ReadonlySet<string>;
   ptyManager?: TerminalSessions;
+  /** A logged-in session attaches like a token holder. */
+  passwords?: PasswordGate;
 }
 
 /** Minimal structural view of the socket, so tests don't need a real WebSocket. */
@@ -71,12 +75,20 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
         options.token,
         options.allowedHostnames,
       );
-      if (verdict === 'bad-token') {
+      const { passwords } = options;
+      const admin = verdict === 'privileged';
+      const passwordVersion = passwords?.version() ?? '';
+      const loggedIn = !admin && passwords?.hasSession(request.headers.cookie) === true;
+      if (!admin && !loggedIn && passwordVersion) {
+        socket.close(WS_CLOSE_LOCKED, 'password required');
+        return;
+      }
+      if (verdict === 'bad-token' && !loggedIn) {
         socket.close(WS_CLOSE_UNAUTHORIZED, 'unauthorized');
         return;
       }
       if (
-        verdict === 'untrusted-host' ||
+        (verdict === 'untrusted-host' && !loggedIn) ||
         !isAllowedWebSocketOrigin(request.headers.origin, request.headers.host)
       ) {
         socket.close(WS_CLOSE_FORBIDDEN_ORIGIN, 'forbidden origin');
@@ -139,7 +151,15 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
         preReplay.length = 0;
       });
 
+      const offPassword = passwords?.onChange(() => {
+        if (admin) return;
+        if (passwords.enabled()) socket.close(WS_CLOSE_LOCKED, 'password required');
+        else socket.close(WS_CLOSE_RECONNECT, 'password removed');
+      });
+
       socket.on('message', (raw: Buffer | string) => {
+        if (socket.readyState !== WS_OPEN) return;
+        if (passwords && !admin && passwords.version() !== passwordVersion) return;
         const frame = parseClientFrame(raw.toString());
         if (!frame) return; // Malformed/unknown frames are ignored, never thrown on.
         if (frame.type === 'input') {
@@ -155,6 +175,7 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
         // ends it.
         offData();
         offExit();
+        offPassword?.();
       });
     },
   );

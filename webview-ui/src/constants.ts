@@ -773,6 +773,12 @@ export const CONVERSATION_EXPANDED_KEY = 'pixel-agents.conversationExpandedDirec
 export const CONVERSATION_SIDEBAR_SHUT_KEY = 'pixel-agents.conversationSidebarShut';
 /** How long a Directory's section takes to unfold or fold in the conversation list. */
 export const CONVERSATION_UNFOLD_MS = 180;
+/** The Delete conversation confirm: above the search and the phone's menu it opens from. */
+export const CONVERSATION_DELETE_Z_INDEX = 80;
+/** The character picker of a new or resumed session: same layer as the Delete confirm. */
+export const CHARACTER_PICK_Z_INDEX = 80;
+/** Sprite pixels to CSS pixels of the picker's mug shots (a whole number). */
+export const CHARACTER_PICK_MUGSHOT_ZOOM = 2;
 /** An agent card's height: its mug shot plus 1px padding and 2px border each
  *  side. The phone's + card (square) and the roster's arrow (a narrow tab)
  *  are sized from it, so the bar's first card lines up with the rest. */
@@ -968,3 +974,13 @@ export const MONITOR_TOKEN_COLORS = {
   cacheRead: '#7cc47a',
   cacheCreation: '#b48ee0',
 } as const;
+
+// ── Rewards (character card + name tag stars) ─────────────────
+/** How long a star's pop / sag plays after a change (ms); the class is dropped after it. */
+export const STAR_PULSE_MS = 600;
+/** The character card's width (CSS px): compact enough for a phone beside the label. */
+export const CHARACTER_CARD_WIDTH_PX = 196;
+/** The context gauge along the card's foot. */
+export const CHARACTER_CARD_GAUGE_HEIGHT_PX = 4;
+/** Room between the card and the label panel under it (CSS px). */
+export const CHARACTER_CARD_GAP_PX = 4;

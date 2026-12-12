@@ -95,6 +95,9 @@ export class OfficeState {
   pets: Pet[] = [];
   /** Accumulated time for furniture animation frame cycling */
   furnitureAnimTimer = 0;
+  /** The agent whose character card is open (a press on its character opens it). It shows
+   *  only while that agent is also the selected one, so selecting elsewhere closes it. */
+  cardAgentId: number | null = null;
   private _selectedAgentId: number | null = null;
   private readonly selectionListeners = new Set<(id: number | null) => void>();
   get selectedAgentId(): number | null {

@@ -30,11 +30,13 @@ import {
 } from '../office/toolUtils.js';
 import type { OfficeLayout, ToolActivity } from '../office/types.js';
 import { setWallSprites } from '../office/wallTiles.js';
+import { handleRewardMessage } from '../rewards/rewardStore.js';
 import { isBrowserRuntime, isE2E } from '../runtime.js';
 import { handleSkillMessage } from '../skills/skillStore.js';
 import { handleTaskMessage } from '../taskBoard/taskStore.js';
 import { transport } from '../transport/index.js';
 import { onReconnect } from '../transport/onReconnect.js';
+import { setPasswordStatus } from '../transport/passwordStore.js';
 import { handleUsageMessage } from '../usage/usageStore.js';
 
 /**
@@ -364,6 +366,7 @@ export function useExtensionMessages(
       if (handleCastMessage(msg, os)) return;
       // The task board (tasks/taskStore.ts).
       if (handleTaskMessage(msg)) return;
+      if (handleRewardMessage(msg)) return;
       if (handleMonitorMessage(msg)) return;
       if (handleSkillMessage(msg)) return;
       // MCP servers (mcp/mcpStore.ts): the list, the furniture links, refusals.
@@ -375,6 +378,11 @@ export function useExtensionMessages(
           readingTools: msg.readingTools,
           subagentToolNames: msg.subagentToolNames,
         });
+        return;
+      }
+
+      if (msg.type === 'passwordStatus') {
+        setPasswordStatus(msg);
         return;
       }
 

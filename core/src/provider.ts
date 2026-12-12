@@ -111,6 +111,24 @@ export interface UserMcpRegistry {
   add(name: string, config: Record<string, unknown>): Promise<void>;
   /** Remove one. Rejects with a message the office shows. */
   remove(name: string): Promise<void>;
+  /** Optional: every other server the CLI already has configured (account connectors,
+   *  plugins, a project's), with what the CLI itself reports of each. Read only: the
+   *  office lists and checks them, never changes them. Slow (the CLI reaches each one). */
+  listExternal?(): Promise<ExternalMcp[]>;
+}
+
+/** A server the CLI has configured outside the office's reach. */
+export interface ExternalMcp {
+  /** The name the CLI gives it ("claude.ai Gmail"). */
+  name: string;
+  /** Where the CLI got it from ("claude.ai", "plugin", "project"). */
+  source: string;
+  /** How it is reached, in the CLI's shape. */
+  config: Record<string, unknown>;
+  /** What the CLI says of it. */
+  health: 'ok' | 'auth' | 'error' | 'unknown';
+  /** The CLI's own words for that, when it gave some. */
+  message?: string;
 }
 
 export interface UsageBridge {
@@ -188,6 +206,10 @@ export interface HookProvider {
    *  The provider classifies tools as read-like or write-like; the webview renders
    *  the animation. Allows new providers to override without webview edits. */
   readonly readingTools: ReadonlySet<string>;
+  /** The CLI names its own sessions: a launch cannot hand it an id. The agent the office
+   *  launched takes the id its first SessionStart reports (matched by its cwd), instead of
+   *  the one the office minted. A resume still names the session it continues. */
+  readonly assignsOwnSessionId?: boolean;
   /** Terminal name prefix used when launching this CLI. Used by the extension to
    *  match VS Code terminals to agents for heuristic adoption. */
   readonly terminalNamePrefix?: string;
@@ -254,6 +276,11 @@ export interface HookProvider {
    *  recent conversations; undefined = this provider names no conversations
    *  (and is never asked to resume one). */
   conversationTitle?(transcriptPath: string): string | undefined;
+  /** Delete a past session for good: its transcript and whatever this CLI keeps
+   *  beside it under the session's id. Throws when the transcript stays. Only
+   *  called for a session no agent in the office runs. Undefined = the sidebar
+   *  offers no Delete. */
+  deleteConversation?(transcriptPath: string): void;
 
   /** Optional account-usage reporting (the office's usage bars). */
   readonly usageBridge?: UsageBridge;

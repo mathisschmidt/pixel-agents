@@ -79,7 +79,8 @@ export function McpModal({ readOnly }: McpModalProps) {
         <p className="text-sm text-text-muted m-0">
           The tools your agents reach through MCP. A global server is {mcp.globalLabel}&apos;s own:
           every session has it, in the office or not. Give a server to roles or characters instead,
-          and only their agents get it, when they start or wake.
+          and only their agents get it, when they start or wake. The servers {mcp.globalLabel}{' '}
+          already has (your account&apos;s connectors, plugins) are listed too, read only.
         </p>
         {readOnly || !mcp.loaded ? (
           <p className="text-sm text-text-muted m-0">
@@ -96,7 +97,11 @@ export function McpModal({ readOnly }: McpModalProps) {
             )}
             <div className="flex gap-10 flex-wrap items-start">
               <ServerList selected={selected} onSelect={setSelected} />
-              <ServerForm key={selected} server={server} onSaved={setSelected} />
+              {server?.scope === 'external' ? (
+                <ExternalServerView key={selected} server={server} />
+              ) : (
+                <ServerForm key={selected} server={server} onSaved={setSelected} />
+              )}
             </div>
           </>
         )}
@@ -143,6 +148,39 @@ function FurnitureLink({
   );
 }
 
+/** A server the CLI already has beyond its user scope (an account connector, a plugin's, a
+ *  project's): shown with its light, checked and placed, but changed only in the CLI. */
+function ExternalServerView({ server }: { server: McpServer }) {
+  const mcp = useMcp();
+  return (
+    <div
+      data-testid="mcp-external"
+      className="flex-1 min-w-[320px] flex flex-col gap-8 p-8 border-2 border-border bg-bg-dark"
+    >
+      <div className="flex items-center gap-8 text-sm">
+        <McpLight state={server.health.state} />
+        <span className="flex-1 min-w-0">{healthText(server)}</span>
+        <Button
+          type="button"
+          size="sm"
+          disabled={server.health.state === 'checking'}
+          onClick={() => transport.send({ type: 'checkMcpServer', name: server.name })}
+        >
+          Check now
+        </Button>
+      </div>
+      <p className="text-base m-0 break-all">{server.name}</p>
+      <p className="text-xs text-text-muted m-0 break-all">{mcpSummary(server.config)}</p>
+      <p className="text-sm text-text-muted m-0">
+        {mcp.globalLabel} already has this server{server.source ? ` (${server.source})` : ''}, so
+        every session it can reach has it. The office shows it and its light, and changes nothing
+        about it: edit or remove it in {mcp.globalLabel} (<code>/mcp</code>
+        {server.source === 'claude.ai' ? ', or in your claude.ai connectors' : ''}).
+      </p>
+    </div>
+  );
+}
+
 function ServerList({
   selected,
   onSelect,
@@ -154,6 +192,7 @@ function ServerList({
   const cast = useCast();
   const whoGets = (s: McpServer) => {
     if (s.scope === 'global') return 'Global';
+    if (s.scope === 'external') return `${s.source ?? mcp.globalLabel} · read only`;
     const who = [
       ...s.roles,
       ...s.characters.map((id) => {

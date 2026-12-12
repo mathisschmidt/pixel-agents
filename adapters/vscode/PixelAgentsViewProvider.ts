@@ -73,6 +73,11 @@ import {
   hookProviders,
 } from '../../server/src/providers/index.js';
 import { recentCharactersMessage, recordCharacterUse } from '../../server/src/recentCharacters.js';
+import {
+  handleRewardClientMessage,
+  rewardsLoadedMessage,
+  watchRewards,
+} from '../../server/src/rewards/rewards.js';
 import { PixelAgentsServer } from '../../server/src/server.js';
 import {
   handleTaskClientMessage,
@@ -139,6 +144,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   layoutWatcher: JsonFileWatcher | null = null;
   private characterProfilesWatcher: { dispose(): void }; // characters.json, shared cross-process
   private tasksWatcher: { dispose(): void }; // tasks.json, shared cross-process
+  private rewardsWatcher: { dispose(): void }; // rewards.json, shared cross-process
   private taskDispatcher: TaskDispatcher;
 
   // Pixel Agents Server (hook event reception)
@@ -168,6 +174,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     // an agent of its role by being typed into the agent's terminal (VS Code launches no
     // agent for a task: that is standalone's).
     this.tasksWatcher = watchTasks((m) => this.store.broadcast(m));
+    this.rewardsWatcher = watchRewards((m) => this.store.broadcast(m));
     this.taskDispatcher = new TaskDispatcher(this.store, {
       canDeliver: (id) => this.store.get(id)?.terminalRef !== undefined,
       deliver: (id, prompt) => {
@@ -593,6 +600,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         message.type === 'removeTask'
       ) {
         handleTaskClientMessage({ ...message }, (m) => this.store.broadcast(m));
+      } else if (message.type === 'rewardCharacter') {
+        handleRewardClientMessage({ ...message }, (m) => this.store.broadcast(m));
       } else if (message.type === 'exportFile') {
         await this.exportFile(message.filename, message.dataBase64);
       } else if (message.type === 'saveLayout') {
@@ -924,6 +933,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         this.webview?.postMessage(characterProfilesLoadedMessage());
         this.webview?.postMessage(recentCharactersMessage());
         this.webview?.postMessage(tasksLoadedMessage());
+        this.webview?.postMessage(rewardsLoadedMessage());
 
         // Load furniture assets BEFORE sending layout
         (async () => {
@@ -1245,6 +1255,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.layoutWatcher = null;
     this.characterProfilesWatcher.dispose();
     this.tasksWatcher.dispose();
+    this.rewardsWatcher.dispose();
     this.store.dispose();
   }
 }

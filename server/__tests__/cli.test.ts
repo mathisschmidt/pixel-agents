@@ -64,6 +64,15 @@ function runCli(args: string[]): Promise<{ code: number | null; stdout: string; 
   });
 }
 
+describe('--provider', () => {
+  it('defaults to claude, takes a bundled provider and refuses another', () => {
+    expect(parseArgs([]).providerId).toBe('claude');
+    expect(parseArgs(['--provider', 'copilot']).providerId).toBe('copilot');
+    expect(() => parseArgs(['--provider', 'vim'])).toThrow(CliArgsError);
+    expect(() => parseArgs(['--provider'])).toThrow(CliArgsError);
+  });
+});
+
 describe('parseArgs', () => {
   // 1. No --port -> ephemeral default (unset), never a hardcoded port
   it('defaults port to undefined (ephemeral) when --port is omitted', () => {

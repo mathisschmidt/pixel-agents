@@ -3,7 +3,6 @@ import * as path from 'path';
 
 import { isRecord } from '../../core/src/isRecord.js';
 import type {
-  AgentLook,
   Conversation,
   Directory,
   DirectoryConversations,
@@ -12,96 +11,23 @@ import type {
 import type { HookProvider } from '../../core/src/provider.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import {
-  CONVERSATION_LOOKS_MAX,
   CONVERSATION_QUERY_MAX_CHARS,
-  CONVERSATIONS_FILE_NAME,
   CONVERSATIONS_LIMIT_ENTRIES_MAX,
   CONVERSATIONS_LIMIT_MAX,
   CONVERSATIONS_PER_DIRECTORY,
   NEW_CONVERSATION_TITLE,
 } from './constants.js';
-import { dataPath } from './dataDir.js';
 import { transcriptSuffix } from './directorySuggestions.js';
-import { writeJsonAtomic } from './jsonFileWatcher.js';
 import type { AgentState } from './types.js';
 
 /**
  * The sidebar's recent conversations: each Directory's newest transcripts,
- * titled the way the coding agent titles them, with the character their agent
- * wore so a resume brings that character back to its seat.
+ * titled the way the coding agent titles them. A past conversation belongs to no
+ * character (whichever free one resumes it); a live one shows who is on it.
  *
- * The transcripts are the coding agent's (found through the provider); what
- * this module adds is the look, which only the office knows. It is recorded
- * per session in ~/.pixel-agents/conversations.json whenever the office saves
- * its seats — an agent's seat is only known to the office — so it outlives the
- * agent, and the newest CONVERSATION_LOOKS_MAX are kept.
+ * The transcripts are the coding agent's (found through the provider).
  */
 
-export type ConversationLook = Omit<AgentLook, 'id'> & {
-  seatId?: string;
-  /** When it was last recorded (ms), for pruning. */
-  at: number;
-};
-
-type Looks = Record<string, ConversationLook>;
-
-function looksPath(): string {
-  return dataPath(CONVERSATIONS_FILE_NAME);
-}
-
-function readLooks(): Looks {
-  try {
-    const raw: unknown = JSON.parse(fs.readFileSync(looksPath(), 'utf-8'));
-    if (!isRecord(raw)) return {};
-    const looks: Looks = {};
-    for (const [sessionId, look] of Object.entries(raw)) {
-      const l = look as Partial<ConversationLook> | null;
-      if (!l || !Number.isInteger(l.palette) || !Number.isInteger(l.repeat)) continue;
-      looks[sessionId] = {
-        palette: l.palette!,
-        repeat: l.repeat!,
-        seatId: typeof l.seatId === 'string' ? l.seatId : undefined,
-        at: typeof l.at === 'number' ? l.at : 0,
-      };
-    }
-    return looks;
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Renumber the remembered looks after the character list changed (see characterRemap.ts):
- * a look whose character was deleted is forgotten.
- */
-export function remapConversationLooks(remap: (palette: number) => number | undefined): void {
-  const looks = readLooks();
-  let changed = false;
-  for (const [sessionId, look] of Object.entries(looks)) {
-    const next = remap(look.palette);
-    if (next === look.palette) continue;
-    changed = true;
-    if (next === undefined) delete looks[sessionId];
-    else look.palette = next;
-  }
-  if (!changed) return;
-  try {
-    writeJsonAtomic(looksPath(), looks);
-  } catch (err) {
-    console.error('[Pixel Agents] Failed to save conversation looks:', err);
-  }
-}
-
-/** The look a session's agent last had, if the office ever saw it. */
-export function conversationLook(sessionId: string): ConversationLook | undefined {
-  return readLooks()[sessionId];
-}
-
-/**
- * Remember what the agents in `seats` (a saveAgentSeats payload, keyed by
- * agent id) wear and where they sit, under their session ids. Writes only
- * when something changed: the office saves its seats often.
- */
 /**
  * Whether `agent` runs its own session, not one it shares with its Lead:
  * background-spawn children and inline Teammates carry the Lead's session id,
@@ -114,49 +40,6 @@ function runsOwnSession(agent: AgentState, store: AgentStateStore): boolean {
   return store.get(agent.leadAgentId)?.sessionId !== agent.sessionId;
 }
 
-export function recordConversationLooks(
-  store: AgentStateStore,
-  seats: Record<string, { seatId?: string }>,
-): void {
-  const looks = readLooks();
-  let changed = false;
-  const now = Date.now();
-  for (const [idStr, meta] of Object.entries(seats)) {
-    const agent = store.get(Number(idStr));
-    if (!agent?.sessionId || agent.palette === undefined || !runsOwnSession(agent, store)) {
-      continue;
-    }
-    const before = looks[agent.sessionId];
-    const look: ConversationLook = {
-      palette: agent.palette,
-      repeat: agent.repeat ?? 0,
-      seatId: typeof meta.seatId === 'string' ? meta.seatId : before?.seatId,
-      at: now,
-    };
-    if (
-      before &&
-      before.palette === look.palette &&
-      before.repeat === look.repeat &&
-      before.seatId === look.seatId
-    ) {
-      continue;
-    }
-    looks[agent.sessionId] = look;
-    changed = true;
-  }
-  if (!changed) return;
-  const kept = Object.entries(looks)
-    .sort(([, a], [, b]) => b.at - a.at)
-    .slice(0, CONVERSATION_LOOKS_MAX);
-  try {
-    writeJsonAtomic(looksPath(), Object.fromEntries(kept));
-  } catch (err) {
-    console.error('[Pixel Agents] Failed to save conversation looks:', err);
-  }
-}
-
-/** Where a Directory's sessions are filed (the provider knows the CLI's rule,
- *  e.g. a Directory reached through a symlink filed under the resolved path). */
 function sessionDirsFor(provider: HookProvider, directoryPath: string): string[] {
   return provider.getSessionDirs?.(directoryPath) ?? [];
 }
@@ -174,8 +57,7 @@ export function findTranscript(
     .find((file) => fs.existsSync(file));
 }
 
-/** An agent in the office, as the list needs it: which one runs a session
- *  and what it wears. */
+/** An agent in the office, as the list needs it: which one runs a session and who wears it. */
 export interface LiveSession {
   agentId: number;
   palette?: number;
@@ -203,8 +85,6 @@ export interface ResumeRequest {
   sessionId: string;
   directoryPath: string;
   transcript: string;
-  /** The look its agent last had, if the office ever saw it. */
-  look: ConversationLook | undefined;
 }
 
 /**
@@ -227,7 +107,40 @@ export function resumeRequest(
   if ([...store].some(([, agent]) => agent.sessionId === sessionId)) return null;
   const transcript = findTranscript(provider, directoryPath, sessionId);
   if (!transcript) return null;
-  return { sessionId, directoryPath, transcript, look: conversationLook(sessionId) };
+  return { sessionId, directoryPath, transcript };
+}
+
+/**
+ * Delete a past conversation (`deleteConversation`): its transcript and what the
+ * provider keeps beside it and its cached title. Returns
+ * null when deleted, else why not: the provider deletes nothing, the id isn't a
+ * UUID, an agent in the office runs the session (asleep ones too: a wake
+ * resumes it), or its transcript is gone.
+ */
+export function deleteConversation(
+  store: AgentStateStore,
+  provider: HookProvider,
+  msg: { sessionId?: unknown; directoryPath?: unknown },
+): string | null {
+  if (!provider.deleteConversation) return 'This coding agent’s conversations can’t be deleted.';
+  const { sessionId, directoryPath } = msg;
+  if (typeof sessionId !== 'string' || !SESSION_ID_PATTERN.test(sessionId)) {
+    return 'Not a conversation.';
+  }
+  if (typeof directoryPath !== 'string') return 'Not a conversation.';
+  if ([...store].some(([, agent]) => agent.sessionId === sessionId)) {
+    return 'An agent in the office is running it: close the agent first.';
+  }
+  const transcript = findTranscript(provider, directoryPath, sessionId);
+  if (!transcript) return 'It is already gone.';
+  try {
+    provider.deleteConversation(transcript);
+  } catch (err) {
+    console.error('[Pixel Agents] Failed to delete conversation:', err);
+    return 'Its transcript could not be deleted.';
+  }
+  titleCache.delete(transcript);
+  return null;
 }
 
 /** A transcript as the listing sees it. */
@@ -271,19 +184,18 @@ function conversationOf(
   file: TranscriptFile,
   provider: HookProvider,
   live: ReadonlyMap<string, LiveSession>,
-  looks: Looks,
 ): Conversation | null {
   const sessionId = path.basename(file.path, transcriptSuffix(provider.sessionFilePattern));
   const running = live.get(sessionId);
   const title = cachedTitle(provider, file) ?? (running && NEW_CONVERSATION_TITLE);
   if (!title) return null;
-  const look = running ?? looks[sessionId];
   return {
     sessionId,
     title,
     updatedAt: file.mtimeMs,
-    palette: look?.palette,
-    repeat: look?.repeat,
+    // Only a live session has a character (who is on it); a past one belongs to none.
+    palette: running?.palette,
+    repeat: running?.repeat,
     agentId: running?.agentId,
   };
 }
@@ -308,7 +220,7 @@ function clampLimit(count: number): number {
 
 /**
  * Each Directory's newest conversations: the ones an agent in the office is
- * running (with its id and what it wears now; titled "New conversation" until
+ * running (with its id; titled "New conversation" until
  * the coding agent titles it) and past ones, by when they were last written,
  * at most the Directory's `limits` entry (else CONVERSATIONS_PER_DIRECTORY)
  * of them all told; `more` says older ones exist. A past one without a title
@@ -320,7 +232,6 @@ export function listConversations(
   live: ReadonlyMap<string, LiveSession>,
   limits: ReadonlyMap<string, number> = new Map(),
 ): DirectoryConversations[] {
-  const looks = readLooks();
   const found = new Set<string>();
   const listed = directories.map((directory): DirectoryConversations => {
     const limit = limits.get(directory.path) ?? CONVERSATIONS_PER_DIRECTORY;
@@ -330,10 +241,10 @@ export function listConversations(
       found.add(file.path);
       // Past the cap, titles are read only until one says there are more.
       if (conversations.length >= limit) {
-        if (!more) more = conversationOf(file, provider, live, looks) !== null;
+        if (!more) more = conversationOf(file, provider, live) !== null;
         continue;
       }
-      const conversation = conversationOf(file, provider, live, looks);
+      const conversation = conversationOf(file, provider, live);
       if (conversation) conversations.push(conversation);
     }
     return {
@@ -392,7 +303,6 @@ export function searchConversations(
   live: ReadonlyMap<string, LiveSession>,
   { query, directoryPath, limit }: ConversationQuery,
 ): { results: FoundConversation[]; more: boolean } {
-  const looks = readLooks();
   const files = directories
     .filter((d) => directoryPath === undefined || d.path === directoryPath)
     .flatMap((directory) =>
@@ -402,7 +312,7 @@ export function searchConversations(
   const results: FoundConversation[] = [];
   const sessions = new Set<string>();
   for (const { file, directory } of files) {
-    const conversation = conversationOf(file, provider, live, looks);
+    const conversation = conversationOf(file, provider, live);
     if (!conversation || sessions.has(conversation.sessionId)) continue;
     if (!titleMatches(conversation.title, query)) continue;
     if (results.length === limit) return { results, more: true };

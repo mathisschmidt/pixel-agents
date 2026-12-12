@@ -60,9 +60,10 @@ function startRecordingServer(): Promise<{ port: number; received: string[]; clo
 function runHookScript(
   stdin: string,
   extraEnv: Record<string, string> = {},
+  args: string[] = [],
 ): Promise<{ code: number | null; stdout: string }> {
   return new Promise((resolve) => {
-    const child = spawn('node', [HOOK_SCRIPT], {
+    const child = spawn('node', [HOOK_SCRIPT, ...args], {
       // Set both HOME (POSIX) and USERPROFILE (Windows) so the child's
       // os.homedir() resolves to the isolated temp dir on every platform.
       env: { ...process.env, HOME: tmpBase, USERPROFILE: tmpBase, ...extraEnv },
@@ -96,6 +97,39 @@ describe('claude-hook.js integration', () => {
    *  that nothing had been exercised at all. */
   const notBuilt = !fs.existsSync(HOOK_SCRIPT);
   const itBuilt = it.skipIf(notBuilt);
+
+  // Copilot's entries run `claude-hook.js copilot <event>`: its camelCase payload names neither
+  // its event nor a snake_case session id, and its route is the provider's.
+  itBuilt(
+    'posts a Copilot payload to the copilot route with its event and session id',
+    async () => {
+      const seen: Array<{ url: string; body: string }> = [];
+      const server = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (c: Buffer) => (body += c.toString()));
+        req.on('end', () => {
+          seen.push({ url: req.url ?? '', body });
+          res.writeHead(200);
+          res.end('ok');
+        });
+      });
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+      writeServerJson((server.address() as { port: number }).port, 'test-token');
+
+      const payload = JSON.stringify({ sessionId: 'cop-1', toolName: 'bash' });
+      const { code } = await runHookScript(payload, {}, ['copilot', 'preToolUse']);
+
+      server.close();
+      expect(code).toBe(0);
+      expect(seen).toHaveLength(1);
+      expect(seen[0].url).toMatch(/\/copilot$/);
+      expect(JSON.parse(seen[0].body)).toMatchObject({
+        session_id: 'cop-1',
+        hook_event_name: 'preToolUse',
+        toolName: 'bash',
+      });
+    },
+  );
 
   // 1. Script reads stdin and POSTs to server
   itBuilt('reads stdin and POSTs to server', async () => {

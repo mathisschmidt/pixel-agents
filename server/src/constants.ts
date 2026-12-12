@@ -194,6 +194,21 @@ export const DIRECTORY_WRITE_FAILED_REASON =
  *  embedded (VS Code) server still mints a fresh token per process. */
 export const STANDALONE_TOKEN_FILE_NAME = 'standalone-token';
 
+// ── Password protection (standalone; see passwordGate.ts) ────
+/** The password record (scrypt hash), mode 0600, beside the standalone token. */
+export const PASSWORD_FILE_NAME = 'password';
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 256;
+export const SESSION_COOKIE_NAME = 'pixel_agents_session';
+export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** Login attempts one address gets per window (a success clears them). */
+export const LOGIN_MAX_ATTEMPTS = 5;
+export const LOGIN_WINDOW_MS = 60_000;
+/** How often a running server notices a password changed outside it. */
+export const PASSWORD_POLL_INTERVAL_MS = 1000;
+/** "Service restart": the client reconnects, and is judged afresh. */
+export const WS_CLOSE_RECONNECT = 1012;
+
 // ── ~/.pixel-agents Persistence ────────────────────────────
 export const PIXEL_AGENTS_DIR = '.pixel-agents';
 /** Names another folder for the data (dataDir.ts); the CLI's --data-dir sets it. */
@@ -226,6 +241,10 @@ export const MAX_CHARACTER_REPEAT = 1_000;
 export const TASKS_FILE_NAME = 'tasks.json';
 /** The task board's quick tasks (tasks set up once, added with one press). */
 export const QUICK_TASKS_FILE_NAME = 'quick-tasks.json';
+
+// ── Rewards ─────────────────────────────────────────────────
+/** The stars of every rewarded character, by permanent id, in the persistence dir. */
+export const REWARDS_FILE_NAME = 'rewards.json';
 
 // ── Skills ──────────────────────────────────────────────────
 /** The skill library: one folder per skill, SKILL.md inside (the Agent Skills format). */
@@ -269,10 +288,6 @@ export const TOKEN_READ_CHUNK = 1024 * 1024;
 export const PROCESS_LIST_TIMEOUT_MS = 2_000;
 
 // ── Recent conversations (the sidebar) ──────────────────────
-/** What each conversation's agent wore and where it sat, in the persistence dir. */
-export const CONVERSATIONS_FILE_NAME = 'conversations.json';
-/** Most conversations whose look is remembered (the newest are kept). */
-export const CONVERSATION_LOOKS_MAX = 500;
 /** Conversations the sidebar lists per Directory to begin with (running ones included), newest first. */
 export const CONVERSATIONS_PER_DIRECTORY = 5;
 /** Most conversations a Directory's "Show more" or a search may ask for. */
@@ -291,6 +306,8 @@ export const MAX_CARD_ORDER_LENGTH = 1_000;
 // ── MCP servers ─────────────────────────────────────────────
 /** A `claude mcp add-json / remove` command's time limit. */
 export const CLAUDE_MCP_COMMAND_TIMEOUT_MS = 30_000;
+/** `claude mcp list` reaches every server it lists, one after another: it gets longer. */
+export const CLAUDE_MCP_LIST_TIMEOUT_MS = 90_000;
 /** A check's time limit: the server must start (or be reached) and list its tools in it
  *  (an `npx` server may download itself first). */
 export const MCP_PROBE_TIMEOUT_MS = 25_000;

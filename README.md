@@ -94,6 +94,12 @@ pixel-agents --help
 
 The printed URL carries a `?token=`. Without it you can watch the office in a sort of read-only mode: no agents can be launched, terminals are not shown, and layout and settings cannot be edited. The token is kept in `~/.pixel-agents/standalone-token`, so a bookmark keeps working if you also fix `--port`. Treat the URL as a secret: whoever holds it can do all of the above.
 
+### Password protection
+
+Off by default. To turn it on, open the tokened URL and set one in **Settings → Password protection** (8 characters or more). From then on, anyone without the token sees only a password screen, and can use the office after typing it. Only the tokened URL can change or remove it. Forgotten: run `pixel-agents --remove-password` on the computer running the office (no restart needed).
+
+Plain HTTP on a LAN sends the password **unencrypted**; use HTTPS (as below) if you don't trust the network.
+
 ### On your phone, via Tailscale
 
 1. Install [Tailscale](https://tailscale.com/download) on the computer running Pixel Agents and on your phone, both signed in to the same tailnet.

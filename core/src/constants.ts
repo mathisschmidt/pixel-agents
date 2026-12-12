@@ -32,6 +32,13 @@ export const TASK_DESCRIPTION_DISPLAY_MAX_LENGTH = 40;
  *  server/src/wsAuth.ts); the frame shapes are in terminalFrames.ts. */
 export const TERMINAL_WS_PREFIX = '/terminal';
 
+// ── Password protection (standalone) ─────────────────────────
+
+/** POST `{ password }` here to get a session cookie. */
+export const LOGIN_PATH = '/api/login';
+/** Socket close code: a password is set and this client has not given it. */
+export const WS_CLOSE_LOCKED = 4005;
+
 // ── Transport ────────────────────────────────────────────────
 // Connection-state names for the MessageTransport state machine.
 
