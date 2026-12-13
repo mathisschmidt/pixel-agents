@@ -36,6 +36,10 @@ export const TERMINAL_WS_PREFIX = '/terminal';
 
 /** POST `{ password }` here to get a session cookie. */
 export const LOGIN_PATH = '/api/login';
+/** A passkey login (standalone): ask for a challenge, then send it back signed. */
+export const PASSKEY_OPTIONS_PATH = '/api/passkey/options';
+export const PASSKEY_LOGIN_PATH = '/api/passkey/login';
+
 /** 401 bodies of a login whose password was right but TOTP is on. */
 export const LOGIN_CODE_REQUIRED = 'code required';
 export const LOGIN_WRONG_CODE = 'wrong code';

@@ -38,6 +38,7 @@ export type ServerMessage =
   | SecurityState
   | TotpSetup
   | TotpRecoveryCodes
+  | PasskeyOptions
   | SettingsLoaded
   | BypassPermissionsUpdated
   | HooksStatus
@@ -84,6 +85,9 @@ export type ClientMessage =
   | BeginTotp
   | EnableTotp
   | DisableTotp
+  | BeginPasskey
+  | AddPasskey
+  | RemovePasskey
   | RevokeSessions
   | SetSoundEnabled
   | SetLastSeenVersion
@@ -410,8 +414,17 @@ export interface PasswordStatus {
 
 export interface SecurityState {
   type: 'securityState';
+  passkeys: PasskeyInfo[];
   recoveryCodesLeft?: number;
   sessions: SessionInfo[];
+}
+
+export interface PasskeyInfo {
+  id: string;
+  name: string;
+  host: string;
+  createdAt: number;
+  lastUsedAt?: number;
 }
 
 export interface SessionInfo {
@@ -432,6 +445,11 @@ export interface TotpSetup {
 export interface TotpRecoveryCodes {
   type: 'totpRecoveryCodes';
   codes: string[];
+}
+
+export interface PasskeyOptions {
+  type: 'passkeyOptions';
+  options: Record<string, any>;
 }
 
 export interface SettingsLoaded {
@@ -860,6 +878,23 @@ export interface EnableTotp {
 export interface DisableTotp {
   type: 'disableTotp';
   password: string;
+}
+
+export interface BeginPasskey {
+  type: 'beginPasskey';
+  password: string;
+}
+
+export interface AddPasskey {
+  type: 'addPasskey';
+  name: string;
+  response: Record<string, any>;
+}
+
+export interface RemovePasskey {
+  type: 'removePasskey';
+  password: string;
+  passkeyId: string;
 }
 
 export interface RevokeSessions {

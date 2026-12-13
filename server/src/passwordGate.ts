@@ -30,6 +30,14 @@ import {
   SETUP_CODE_TTL_MS,
 } from './constants.js';
 import {
+  forgetPasskeys,
+  LoginChallenges,
+  type Passkey,
+  passkeys,
+  type RelyingParty,
+  removePasskey,
+} from './passkeys.js';
+import {
   authFile,
   createSession,
   forgetSessions,
@@ -104,6 +112,7 @@ export function resetAuth(): void {
   fs.rmSync(setupCodeFile(), { force: true });
   forgetSessions();
   forgetTotp();
+  forgetPasskeys();
 }
 
 export function passwordIsSet(): boolean {
@@ -113,6 +122,7 @@ export function passwordIsSet(): boolean {
 export class PasswordGate {
   private readonly listeners = new Set<(live: ReadonlySet<string>) => void>();
   private readonly attempts = new Map<string, { count: number; resetAt: number }>();
+  private readonly challenges = new LoginChallenges();
   private readonly timer: ReturnType<typeof setInterval>;
 
   constructor() {
@@ -231,6 +241,47 @@ export class PasswordGate {
     return null;
   }
 
+  passkeys(): Passkey[] {
+    return passkeys();
+  }
+
+  /** Why this client may not start adding a passkey, or null. */
+  async proves(address: string, password: string): Promise<string | null> {
+    return this.refusal(address, password);
+  }
+
+  async removePasskey(address: string, password: string, id: string): Promise<string | null> {
+    const refused = await this.refusal(address, password);
+    if (refused) return refused;
+    try {
+      removePasskey(id);
+    } catch (err) {
+      console.error(`[Pixel Agents] Could not save the passkeys: ${String(err)}`);
+      return 'Could not remove the passkey (see the server log).';
+    }
+    return null;
+  }
+
+  passkeyOptions(rp: RelyingParty) {
+    return this.challenges.options(rp);
+  }
+
+  /** A full login: the passkey verified its user, so neither password nor TOTP. */
+  async passkeyLogin(
+    address: string,
+    rp: RelyingParty,
+    response: unknown,
+    userAgent = '',
+  ): Promise<{ session: string } | 'wrong' | 'limited'> {
+    if (!this.countAttempt(address)) return 'limited';
+    // A reset or a new password while we verify makes this login stale.
+    const version = this.version();
+    if (!version || !(await this.challenges.verify(rp, response))) return 'wrong';
+    if (this.version() !== version) return 'wrong';
+    this.attempts.delete(address);
+    return { session: createSession(version, address, userAgent) };
+  }
+
   private async refusal(address: string, password: string): Promise<string | null> {
     const proof = await this.verify(address, password);
     if (typeof proof === 'object') {
@@ -255,8 +306,9 @@ export class PasswordGate {
     if (verdict !== 'ok') return verdict;
     // Spent before the slow hash, so a second request can't use it too.
     fs.rmSync(setupCodeFile(), { force: true });
-    // A second factor left behind by a hand-deleted password is not this one's.
+    // A second factor or passkey left behind by a hand-deleted password is not this one's.
     forgetTotp();
+    forgetPasskeys();
     if (await this.set(password)) return 'expired';
     const record = readRecord();
     return record ? { session: createSession(record.secret, address, userAgent) } : 'expired';

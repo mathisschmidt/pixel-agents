@@ -116,6 +116,7 @@ components:
         - $ref: '#/components/schemas/SecurityState'
         - $ref: '#/components/schemas/TotpSetup'
         - $ref: '#/components/schemas/TotpRecoveryCodes'
+        - $ref: '#/components/schemas/PasskeyOptions'
         - $ref: '#/components/schemas/SettingsLoaded'
         - $ref: '#/components/schemas/BypassPermissionsUpdated'
         - $ref: '#/components/schemas/HooksStatus'
@@ -173,6 +174,9 @@ components:
         - $ref: '#/components/schemas/BeginTotp'
         - $ref: '#/components/schemas/EnableTotp'
         - $ref: '#/components/schemas/DisableTotp'
+        - $ref: '#/components/schemas/BeginPasskey'
+        - $ref: '#/components/schemas/AddPasskey'
+        - $ref: '#/components/schemas/RemovePasskey'
         - $ref: '#/components/schemas/RevokeSessions'
         - $ref: '#/components/schemas/SetSoundEnabled'
         - $ref: '#/components/schemas/SetLastSeenVersion'
@@ -1539,17 +1543,52 @@ components:
           items:
             type: string
 
+    PasskeyOptions:
+      description: >-
+        What the browser makes a passkey from (answers beginPasskey): WebAuthn's
+        PublicKeyCredentialCreationOptionsJSON.
+      type: object
+      additionalProperties: false
+      required: [type, options]
+      properties:
+        type:
+          const: passkeyOptions
+        options:
+          type: object
+          additionalProperties: true
+
+    PasskeyInfo:
+      type: object
+      additionalProperties: false
+      required: [id, name, host, createdAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        host:
+          description: The only host name it logs in at (its RP ID).
+          type: string
+        createdAt:
+          type: number
+        lastUsedAt:
+          type: number
+
     SecurityState:
       description: >-
         What the Security dialog shows: the logged-in sessions, most recently
-        used first, and TOTP. Answers requestSecurity and every change that
+        used first, TOTP and the passkeys. Answers requestSecurity and every change that
         succeeded.
       type: object
       additionalProperties: false
-      required: [type, sessions]
+      required: [type, sessions, passkeys]
       properties:
         type:
           const: securityState
+        passkeys:
+          type: array
+          items:
+            $ref: '#/components/schemas/PasskeyInfo'
         recoveryCodesLeft:
           description: Unused TOTP recovery codes. Absent = TOTP is off.
           type: number
@@ -1769,6 +1808,44 @@ components:
         type:
           const: enableTotp
         code:
+          type: string
+
+    BeginPasskey:
+      description: Start adding a passkey. The password is proved again.
+      type: object
+      additionalProperties: false
+      required: [type, password]
+      properties:
+        type:
+          const: beginPasskey
+        password:
+          type: string
+
+    AddPasskey:
+      description: The passkey the browser made from this client's passkeyOptions.
+      type: object
+      additionalProperties: false
+      required: [type, name, response]
+      properties:
+        type:
+          const: addPasskey
+        name:
+          type: string
+        response:
+          description: WebAuthn's RegistrationResponseJSON.
+          type: object
+          additionalProperties: true
+
+    RemovePasskey:
+      type: object
+      additionalProperties: false
+      required: [type, password, passkeyId]
+      properties:
+        type:
+          const: removePasskey
+        password:
+          type: string
+        passkeyId:
           type: string
 
     DisableTotp:

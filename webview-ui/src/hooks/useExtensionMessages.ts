@@ -36,6 +36,7 @@ import { handleSkillMessage } from '../skills/skillStore.js';
 import { handleTaskMessage } from '../taskBoard/taskStore.js';
 import { transport } from '../transport/index.js';
 import { onReconnect } from '../transport/onReconnect.js';
+import { createPasskey } from '../transport/passkey.js';
 import {
   setPasswordStatus,
   setRecoveryCodes,
@@ -383,7 +384,10 @@ export function useExtensionMessages(
       }
 
       if (msg.type === 'securityState') {
-        setSecurityState(msg.sessions, msg.recoveryCodesLeft);
+        setSecurityState(msg.sessions, msg.passkeys, msg.recoveryCodesLeft);
+        return;
+      } else if (msg.type === 'passkeyOptions') {
+        void createPasskey(msg.options);
         return;
       } else if (msg.type === 'totpSetup') {
         setTotpSetup(msg);

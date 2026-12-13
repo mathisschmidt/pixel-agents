@@ -66,6 +66,40 @@ test.describe('Standalone / UI', () => {
     await expect(page.getByRole('button', { name: 'Settings', exact: true }).first()).toBeVisible();
   });
 
+  test('a passkey added in the Security dialog logs in by itself @area:standalone', async ({
+    page,
+    standalone,
+  }) => {
+    void standalone;
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
+    // A passkey needs a host name: the office again, at localhost.
+    await page.goto(page.url().replace('127.0.0.1', 'localhost'));
+    await page.getByLabel('Office password').fill(E2E_PASSWORD);
+    await page.getByRole('button', { name: 'Enter' }).click();
+
+    await openSettingsModal(page);
+    await page.getByRole('button', { name: 'Security', exact: true }).click();
+    await page.getByLabel('Current password').fill(E2E_PASSWORD);
+    await page.getByLabel('Passkey name').fill('Test key');
+    await page.getByRole('button', { name: 'Add passkey' }).click();
+    await expect(page.getByRole('list', { name: 'Passkeys' })).toContainText('Test key');
+
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await page.getByRole('button', { name: 'Use a passkey' }).click();
+    await expect(page.getByRole('button', { name: 'Settings', exact: true }).first()).toBeVisible();
+  });
+
   test('closeAgent despawns the character @area:standalone', async ({ page, standalone }) => {
     await setSettings(page, {
       alwaysShowLabels: true,

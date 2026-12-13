@@ -1,13 +1,16 @@
+import { startAuthentication } from '@simplewebauthn/browser';
 import { useState } from 'react';
 
 import {
   LOGIN_CODE_REQUIRED,
   LOGIN_PATH,
   LOGIN_WRONG_CODE,
+  PASSKEY_LOGIN_PATH,
+  PASSKEY_OPTIONS_PATH,
   SETUP_PATH,
 } from '../../../core/src/constants.js';
 import App from '../App.js';
-import { usePassword } from '../transport/passwordStore.js';
+import { passkeysWork, usePassword } from '../transport/passwordStore.js';
 import { Button } from './ui/Button.js';
 
 const ERRORS: Record<number, string> = {
@@ -34,6 +37,32 @@ function PasswordScreen({ setup }: { setup: boolean }) {
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+
+  const loginWithPasskey = async () => {
+    setPending(true);
+    setError('');
+    try {
+      const asked = await fetch(PASSKEY_OPTIONS_PATH, { method: 'POST' });
+      if (!asked.ok) {
+        setError(ERRORS[asked.status] ?? 'Could not log in.');
+      } else {
+        const response = await startAuthentication({ optionsJSON: await asked.json() });
+        const done = await fetch(PASSKEY_LOGIN_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ response }),
+        });
+        if (done.ok) {
+          window.location.reload();
+          return;
+        }
+        setError(done.status === 401 ? 'Passkey refused.' : (ERRORS[done.status] ?? ''));
+      }
+    } catch {
+      setError('No passkey was used.');
+    }
+    setPending(false);
+  };
 
   const submit = async () => {
     setPending(true);
@@ -136,6 +165,11 @@ function PasswordScreen({ setup }: { setup: boolean }) {
         >
           Enter
         </Button>
+        {!setup && passkeysWork() && (
+          <Button type="button" disabled={pending} onClick={() => void loginWithPasskey()}>
+            Use a passkey
+          </Button>
+        )}
       </form>
     </div>
   );

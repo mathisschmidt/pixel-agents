@@ -7,6 +7,8 @@ import * as os from 'os';
 
 import {
   LOGIN_PATH,
+  PASSKEY_LOGIN_PATH,
+  PASSKEY_OPTIONS_PATH,
   SETUP_PATH,
   WS_CLOSE_LOCKED,
   WS_CLOSE_SETUP,
@@ -34,6 +36,7 @@ import {
 import { applyReportedContext } from './contextUsage.js';
 import type { McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
+import { addPasskey, registrationOptions, type RelyingParty, relyingParty } from './passkeys.js';
 import { PasswordGate } from './passwordGate.js';
 import { hookProviderById } from './providers/index.js';
 import { deviceName } from './sessionStore.js';
@@ -223,6 +226,39 @@ function registerAuthRoutes(
       return sendSession(request, reply, result.session);
     },
   );
+  const passkeyParty = ({ headers }: FastifyRequest) =>
+    relyingParty(headers.origin, headers.host, allowedHostnames);
+  app.post(PASSKEY_OPTIONS_PATH, { preHandler }, async (request, reply) => {
+    const rp = passkeyParty(request);
+    if (!rp) return reply.code(400).send('no passkey at this address');
+    return passwords.passkeyOptions(rp);
+  });
+  app.post<{ Body: { response: unknown } }>(
+    PASSKEY_LOGIN_PATH,
+    {
+      schema: {
+        body: {
+          type: 'object',
+          properties: { response: { type: 'object' } },
+          required: ['response'],
+        },
+      },
+      preHandler,
+    },
+    async (request, reply) => {
+      const rp = passkeyParty(request);
+      if (!rp) return reply.code(400).send('no passkey at this address');
+      const result = await passwords.passkeyLogin(
+        request.ip,
+        rp,
+        request.body.response,
+        request.headers['user-agent'],
+      );
+      if (result === 'limited') return reply.code(429).send('too many attempts');
+      if (result === 'wrong') return reply.code(401).send('passkey refused');
+      return sendSession(request, reply, result.session);
+    },
+  );
   app.post<{ Body: { code: string; password: string } }>(
     SETUP_PATH,
     { ...body(['code', 'password']), preHandler },
@@ -366,7 +402,14 @@ function registerWebSocketRoute(
       if (!live.has(session!)) lock();
     });
     const security =
-      passwords && session ? sessionSecurity(passwords, session, request.ip) : undefined;
+      passwords && session
+        ? sessionSecurity(
+            passwords,
+            session,
+            request.ip,
+            relyingParty(request.headers.origin, request.headers.host, allowedHostnames),
+          )
+        : undefined;
 
     // Pipe store events to WebSocket client
     const onAgentAdded = (id: number, agent: AgentState) => {
@@ -423,10 +466,41 @@ function registerWebSocketRoute(
 }
 
 /** What the Security dialog of one logged-in client may do. */
-function sessionSecurity(passwords: PasswordGate, own: string, address: string): SecurityControls {
+function sessionSecurity(
+  passwords: PasswordGate,
+  own: string,
+  address: string,
+  rp: RelyingParty | null,
+): SecurityControls {
   // The secret this client is enrolling, until a code proves it.
   let enrolling: Buffer | undefined;
+  // The challenge of the passkey this client is adding.
+  let adding: string | undefined;
   return {
+    beginPasskey: async (password) => {
+      if (!rp) return { error: 'Passkeys need HTTPS, or the office opened at localhost.' };
+      const error = await passwords.proves(address, password);
+      if (error) return { error };
+      const options = await registrationOptions(rp);
+      adding = options.challenge;
+      return { options: { ...options } };
+    },
+    addPasskey: async (name, response) => {
+      const challenge = adding;
+      // Spent whatever happens: one try per password proof.
+      adding = undefined;
+      if (!rp || !challenge) return 'Start adding the passkey again.';
+      return addPasskey(rp, challenge, response, name);
+    },
+    removePasskey: (password, id) => passwords.removePasskey(address, password, id),
+    passkeys: () =>
+      passwords.passkeys().map(({ id, name, rpId, createdAt, lastUsedAt }) => ({
+        id,
+        name,
+        host: rpId,
+        createdAt,
+        ...(lastUsedAt ? { lastUsedAt } : {}),
+      })),
     beginTotp: async (password) => {
       const secret = await passwords.beginTotp(address, password);
       if ('error' in secret) return secret;

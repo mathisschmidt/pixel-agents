@@ -96,7 +96,7 @@ pixel-agents --help
 
 The office always asks for a password. On the first start the terminal prints a **setup code** (valid 15 minutes, usable once): type it in the browser and choose the password (8 characters or more). Until then, and to anyone not logged in, the office shows only the setup or login screen. The URL holds no secret.
 
-Change it in **Settings → Security**, which also lists the logged-in sessions and revokes them. There you can also turn on two-step login (TOTP): a login then asks for a code from an authenticator app, or one of the recovery codes shown once. Forgotten, or the setup code expired: run `pixel-agents --reset-auth` on the computer running the office (no restart needed); it prints a new setup code.
+Change it in **Settings → Security**, which also lists the logged-in sessions and revokes them. There you can also turn on two-step login (TOTP): a login then asks for a code from an authenticator app, or one of the recovery codes shown once. You can also add passkeys, which log in on their own; they need HTTPS, or the office opened at `http://localhost:<port>` (not `127.0.0.1`). Forgotten, or the setup code expired: run `pixel-agents --reset-auth` on the computer running the office (no restart needed); it prints a new setup code.
 
 Whoever gets in has a shell on that computer. Plain HTTP on a LAN sends the password **unencrypted**; use HTTPS (as below).
 

@@ -1,5 +1,5 @@
 import type { StateAdapter } from '../../core/src/adapter.js';
-import type { SessionInfo } from '../../core/src/messages.js';
+import type { PasskeyInfo, SessionInfo } from '../../core/src/messages.js';
 import { rosterPick } from '../../core/src/paletteUtils.js';
 import type { HookProvider } from '../../core/src/provider.js';
 import { resendAgentActivity } from './agentActivityResend.js';
@@ -178,6 +178,13 @@ export interface SecurityControls {
   disableTotp: (password: string) => Promise<string | null>;
   /** Undefined = TOTP is off. */
   recoveryCodesLeft: () => number | undefined;
+  /** The options the browser makes a passkey from. */
+  beginPasskey: (
+    password: string,
+  ) => Promise<{ options: Record<string, unknown> } | { error: string }>;
+  addPasskey: (name: string, response: unknown) => Promise<string | null>;
+  removePasskey: (password: string, passkeyId: string) => Promise<string | null>;
+  passkeys: () => PasskeyInfo[];
 }
 
 function handleSecurityMessage(
@@ -190,6 +197,7 @@ function handleSecurityMessage(
     send({
       type: 'securityState',
       sessions: security.sessions(),
+      passkeys: security.passkeys(),
       ...(left === undefined ? {} : { recoveryCodesLeft: left }),
     });
   };
@@ -214,6 +222,19 @@ function handleSecurityMessage(
   } else if (msg.type === 'disableTotp') {
     if (typeof msg.password !== 'string') return;
     void security.disableTotp(msg.password).then(report);
+  } else if (msg.type === 'beginPasskey') {
+    if (typeof msg.password !== 'string') return;
+    void security.beginPasskey(msg.password).then((result) => {
+      if ('error' in result) report(result.error);
+      else send({ type: 'passkeyOptions', ...result });
+    });
+  } else if (msg.type === 'addPasskey') {
+    if (typeof msg.name !== 'string') return;
+    void security.addPasskey(msg.name, msg.response).then(report);
+  } else if (msg.type === 'removePasskey') {
+    const { password, passkeyId } = msg;
+    if (typeof password !== 'string' || typeof passkeyId !== 'string') return;
+    void security.removePasskey(password, passkeyId).then(report);
   } else if (msg.type === 'setPassword') {
     const { password, currentPassword } = msg;
     if (typeof password !== 'string' || typeof currentPassword !== 'string') return;
@@ -251,7 +272,10 @@ export function handleClientMessage(
     msg.type === 'revokeSessions' ||
     msg.type === 'beginTotp' ||
     msg.type === 'enableTotp' ||
-    msg.type === 'disableTotp'
+    msg.type === 'disableTotp' ||
+    msg.type === 'beginPasskey' ||
+    msg.type === 'addPasskey' ||
+    msg.type === 'removePasskey'
   ) {
     if (ctx.security) handleSecurityMessage(msg, send, ctx.security);
     return;

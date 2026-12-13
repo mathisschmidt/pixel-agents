@@ -1,19 +1,15 @@
 import { useEffect, useState } from 'react';
 
-import { timeAgo } from '../conversations/timeAgo.js';
 import { transport } from '../transport/index.js';
 import { forgetTotpSecrets, usePassword } from '../transport/passwordStore.js';
+import { ago } from './ago.js';
+import { PasskeySection } from './PasskeySection.js';
 import { TotpSection } from './TotpSection.js';
 import { Button } from './ui/Button.js';
 import { Modal } from './ui/Modal.js';
 import { PixelText } from './ui/PixelText.js';
 
 const INPUT = 'min-w-0 text-xs py-2 px-4 bg-bg border-2 border-border rounded-none text-text';
-
-const ago = (at: number): string => {
-  const when = timeAgo(at, Date.now());
-  return /^\d+[mhd]$/.test(when) ? `${when} ago` : when;
-};
 
 /** Every security control of a standalone office. One password field serves all
  *  the actions that ask for it again. */
@@ -83,6 +79,8 @@ export function SecurityModal({ isOpen, onClose }: { isOpen: boolean; onClose: (
         </form>
 
         <TotpSection password={password} onUsed={() => setPassword('')} />
+
+        <PasskeySection password={password} onUsed={() => setPassword('')} />
 
         <div className="flex flex-col gap-4">
           <span className="text-sm text-accent-bright">Sessions</span>

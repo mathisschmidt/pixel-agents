@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,12 +9,15 @@ import {
   LOGIN_CODE_REQUIRED,
   LOGIN_PATH,
   LOGIN_WRONG_CODE,
+  PASSKEY_LOGIN_PATH,
+  PASSKEY_OPTIONS_PATH,
   SETUP_PATH,
   WS_CLOSE_LOCKED,
   WS_CLOSE_SETUP,
 } from '../../core/src/constants.js';
 import type { SessionInfo } from '../../core/src/messages.js';
 import { LOGIN_MAX_ATTEMPTS } from '../src/constants.js';
+import { authenticator } from './authenticator.js';
 
 let tmpBase: string;
 
@@ -330,6 +334,77 @@ describe('mandatory login', () => {
       statuses.push((await post(LOGIN_PATH, { password: PASSWORD, code: 'wrong' })).status);
     }
     expect(statuses.at(-1)).toBe(429);
+  });
+
+  it('logs in with a passkey alone, once per challenge, only where one can live', async () => {
+    const cookie = await choosePassword();
+    const at = { origin: `http://localhost:${port}`, host: `localhost:${port}` };
+    // fetch() cannot forge a Host header.
+    const request = (route: string, body?: object, headers: Record<string, string> = at) =>
+      new Promise<{ status: number; body: string; cookie: string }>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: '127.0.0.1',
+            port,
+            path: route,
+            method: 'POST',
+            headers: { ...headers, ...(body ? { 'content-type': 'application/json' } : {}) },
+          },
+          (res) => {
+            let text = '';
+            res.on('data', (chunk) => (text += chunk));
+            res.on('end', () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                body: text,
+                cookie: res.headers['set-cookie']?.[0].split(';')[0] ?? '',
+              }),
+            );
+          },
+        );
+        req.on('error', reject);
+        req.end(body ? JSON.stringify(body) : undefined);
+      });
+    // No passkey at an IP address.
+    const ip = { origin: `http://127.0.0.1:${port}`, host: `127.0.0.1:${port}` };
+    expect((await request(PASSKEY_OPTIONS_PATH, undefined, ip)).status).toBe(400);
+
+    const member = await open('/ws', cookie, at);
+    const last = (type: string) => member.messages.filter((m) => m.type === type).at(-1);
+    send(member, { type: 'beginPasskey', password: 'guess' });
+    await vi.waitFor(() => expect(last('passwordStatus')).toHaveProperty('error'));
+    send(member, { type: 'beginPasskey', password: PASSWORD });
+    await vi.waitFor(() => expect(last('passkeyOptions')).toBeDefined());
+    const device = authenticator('localhost', at.origin);
+    const { options } = last('passkeyOptions') as { options: { challenge: string } };
+    send(member, { type: 'addPasskey', name: 'My phone', response: device.create(options) });
+    await vi.waitFor(() => expect(last('securityState')).toBeDefined());
+    expect(last('securityState')).toMatchObject({
+      passkeys: [{ name: 'My phone', host: 'localhost' }],
+    });
+    const file = path.join(tmpBase, '.pixel-agents', 'passkeys');
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+
+    const challenge = async () =>
+      JSON.parse((await request(PASSKEY_OPTIONS_PATH)).body) as { challenge: string };
+    const signed = device.get(await challenge());
+    const login = await request(PASSKEY_LOGIN_PATH, { response: signed });
+    expect(login.status).toBe(200);
+    expect(login.cookie).toContain('pixel_agents_session=');
+    // Replayed, unverified user, or a challenge we never gave.
+    for (const response of [
+      signed,
+      device.get(await challenge(), { userVerified: false }),
+      device.get({ challenge: 'bm90LW91cnM' }),
+    ]) {
+      expect((await request(PASSKEY_LOGIN_PATH, { response })).status).toBe(401);
+    }
+
+    const { id } = (last('securityState') as { passkeys: Array<{ id: string }> }).passkeys[0];
+    send(member, { type: 'removePasskey', password: PASSWORD, passkeyId: id });
+    await vi.waitFor(() => expect(last('securityState')).toMatchObject({ passkeys: [] }));
+    const after = await request(PASSKEY_LOGIN_PATH, { response: device.get(await challenge()) });
+    expect(after.status).toBe(401);
   });
 
   it('computes the RFC 6238 codes', () => {

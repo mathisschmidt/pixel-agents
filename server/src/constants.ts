@@ -190,6 +190,11 @@ export const SETUP_CODE_LENGTH = 12;
 /** No 0/O or 1/I: these codes are read and typed (setup, recovery). */
 export const TYPED_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const SETUP_CODE_TTL_MS = 15 * 60_000;
+export const PASSKEY_FILE_NAME = 'passkeys';
+export const PASSKEY_MAX_COUNT = 20;
+export const PASSKEY_NAME_MAX_LENGTH = 64;
+export const PASSKEY_CHALLENGE_TTL_MS = 5 * 60_000;
+export const PASSKEY_MAX_CHALLENGES = 100;
 export const TOTP_FILE_NAME = 'totp';
 export const TOTP_SECRET_BYTES = 20;
 export const TOTP_DIGITS = 6;
