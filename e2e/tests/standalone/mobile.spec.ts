@@ -4,6 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from '../../fixtures/standalone';
 import { arrangeNextClaudeInvocation, claudeScenario } from '../../helpers/mock-claude';
+import { E2E_PASSWORD } from '../../helpers/standalone';
 
 /**
  * The standalone mobile shell on a phone-sized touch viewport: office and
@@ -345,7 +346,7 @@ test.describe('Standalone / mobile shell', () => {
     page,
     standalone,
   }) => {
-    // What a phone opening the tokened LAN http:// URL gets: not a secure
+    // What a phone opening a LAN http:// URL gets: not a secure
     // context, so navigator.clipboard does not exist. Whatever reaches the
     // clipboard through a copy event is recorded instead.
     await page.addInitScript(() => {
@@ -681,6 +682,8 @@ test.describe('Standalone / mobile shell', () => {
     const desktopContext = await page.context().browser()!.newContext();
     const desktop = await desktopContext.newPage();
     await desktop.goto(page.url());
+    await desktop.getByLabel('Office password').fill(E2E_PASSWORD);
+    await desktop.getByRole('button', { name: 'Enter' }).click();
     await desktop.getByRole('button', { name: 'Roster', exact: true }).click();
     await expect(
       desktop

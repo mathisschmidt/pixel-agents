@@ -63,17 +63,15 @@ const TOKEN_KINDS: Array<{ key: keyof TokenTotals; label: string }> = [
 interface MonitorModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** A read-only office shows the monitor but can't put agents to sleep or wake them. */
-  readOnly: boolean;
 }
 
-export function MonitorModal({ isOpen, onClose, readOnly }: MonitorModalProps) {
+export function MonitorModal({ isOpen, onClose }: MonitorModalProps) {
   const snapshot = useMonitor(isOpen);
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Monitor" className="w-[min(1100px,100%)]">
       <div data-testid="monitor" className="flex flex-col gap-10 px-10 pb-6">
         {snapshot ? (
-          <MonitorBody snapshot={snapshot} readOnly={readOnly} />
+          <MonitorBody snapshot={snapshot} />
         ) : (
           <p className="text-sm text-text-muted">Measuring…</p>
         )}
@@ -82,7 +80,7 @@ export function MonitorModal({ isOpen, onClose, readOnly }: MonitorModalProps) {
   );
 }
 
-function MonitorBody({ snapshot, readOnly }: { snapshot: MonitorSnapshot; readOnly: boolean }) {
+function MonitorBody({ snapshot }: { snapshot: MonitorSnapshot }) {
   const [sort, setSort] = useState<AgentSort>('tokens');
   const { host, agents, projects } = snapshot;
   const agentsByUse = sortAgents(agents, sort);
@@ -139,7 +137,6 @@ function MonitorBody({ snapshot, readOnly }: { snapshot: MonitorSnapshot; readOn
                     agent={agent}
                     now={snapshot.sampledAt}
                     mostTokens={mostTokens}
-                    readOnly={readOnly}
                   />
                 ))}
               </tbody>
@@ -253,12 +250,10 @@ function AgentRow({
   agent,
   now,
   mostTokens,
-  readOnly,
 }: {
   agent: MonitorAgent;
   now: number;
   mostTokens: number;
-  readOnly: boolean;
 }) {
   const tokens = totalTokens(agent.tokens);
   return (
@@ -323,7 +318,7 @@ function AgentRow({
         </span>
       </td>
       <td className="px-6 py-3 text-right whitespace-nowrap">
-        {!readOnly && agent.managed && (
+        {agent.managed && (
           <Button
             size="sm"
             variant="ghost"

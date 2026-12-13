@@ -4,8 +4,13 @@ import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { LOGIN_PATH, WS_CLOSE_LOCKED } from '../../core/src/constants.js';
-import { LOGIN_MAX_ATTEMPTS, WS_CLOSE_RECONNECT } from '../src/constants.js';
+import {
+  LOGIN_PATH,
+  SETUP_PATH,
+  WS_CLOSE_LOCKED,
+  WS_CLOSE_SETUP,
+} from '../../core/src/constants.js';
+import { LOGIN_MAX_ATTEMPTS } from '../src/constants.js';
 
 let tmpBase: string;
 
@@ -16,7 +21,7 @@ vi.mock('os', async () => {
 
 const { PixelAgentsServer } = await import('../src/server.js');
 const { AgentStateStore } = await import('../src/agentStateStore.js');
-const { removePasswordFile } = await import('../src/passwordGate.js');
+const { createSetupCode, resetAuth } = await import('../src/passwordGate.js');
 
 const PASSWORD = 'correct horse battery';
 
@@ -26,7 +31,7 @@ interface Client {
   closed: Promise<number>;
 }
 
-describe('password protection', () => {
+describe('mandatory login', () => {
   let server: InstanceType<typeof PixelAgentsServer>;
   let store: InstanceType<typeof AgentStateStore>;
   let port: number;
@@ -66,9 +71,13 @@ describe('password protection', () => {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   });
 
-  function open(route: string, cookie?: string): Promise<Client> {
+  function open(
+    route: string,
+    cookie?: string,
+    headers: Record<string, string> = {},
+  ): Promise<Client> {
     const socket = new WebSocket(`ws://127.0.0.1:${port}${route}`, {
-      headers: cookie ? { cookie } : {},
+      headers: { ...(cookie ? { cookie } : {}), ...headers },
     });
     sockets.push(socket);
     const messages: Client['messages'] = [];
@@ -80,132 +89,138 @@ describe('password protection', () => {
     });
   }
 
-  const admin = () => open(`/ws?token=${token}`);
   const send = (client: Client, message: object) => client.socket.send(JSON.stringify(message));
   const received = (client: Client, type: string) => client.messages.find((m) => m.type === type);
 
-  /** Set the password over the admin socket, as the Settings modal does. */
-  async function setPassword(client: Client, password: string): Promise<void> {
-    client.messages.length = 0;
-    send(client, { type: 'setPassword', password });
-    await vi.waitFor(() =>
-      expect(received(client, 'passwordStatus')).toMatchObject({ enabled: password !== '' }),
-    );
-  }
-
-  function login(password: string, headers: Record<string, string> = {}) {
-    return fetch(`http://127.0.0.1:${port}${LOGIN_PATH}`, {
+  function post(route: string, body: object, headers: Record<string, string> = {}) {
+    return fetch(`http://127.0.0.1:${port}${route}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify(body),
     });
   }
+  const login = (password: string, headers?: Record<string, string>) =>
+    post(LOGIN_PATH, { password }, headers);
+  const setup = (code: string, password = PASSWORD) => post(SETUP_PATH, { code, password });
 
-  async function sessionCookie(): Promise<string> {
-    const response = await login(PASSWORD);
+  function cookieOf(response: Response): string {
     expect(response.status).toBe(200);
     const header = response.headers.get('set-cookie') ?? '';
     expect(header).toContain('HttpOnly');
+    expect(header).toContain('SameSite=Strict');
     return header.split(';')[0];
   }
+  const choosePassword = async () => cookieOf(await setup(createSetupCode()));
 
-  it('leaves an office without a password watchable', async () => {
-    const viewer = await open('/ws');
-    send(viewer, { type: 'webviewReady' });
-    await vi.waitFor(() =>
-      expect(received(viewer, 'officeAccess')).toMatchObject({ readOnly: true }),
-    );
-    expect(received(viewer, 'passwordStatus')).toBeUndefined();
-  });
-
-  it('refuses a locked visitor on every channel', async () => {
-    await setPassword(await admin(), PASSWORD);
-
-    for (const route of ['/ws', '/ws?token=wrong', '/terminal/1', '/terminal/1?token=wrong']) {
-      const visitor = await open(route, 'pixel_agents_session=9999999999999.forged');
+  async function refusedEverywhere(code: number, cookie: string): Promise<void> {
+    for (const route of [
+      '/ws',
+      `/ws?token=${token}`,
+      '/terminal/1',
+      `/terminal/1?token=${token}`,
+    ]) {
+      const visitor = await open(route, cookie);
       send(visitor, { type: 'webviewReady' });
       send(visitor, { type: 'input', data: 'rm -rf' });
       store.broadcast({ type: 'agentStatus', id: 1, status: 'active' });
-      expect(await visitor.closed, route).toBe(WS_CLOSE_LOCKED);
+      expect(await visitor.closed, route).toBe(route.startsWith('/ws') ? code : WS_CLOSE_LOCKED);
       expect(visitor.messages, route).toEqual([]);
     }
     expect(typed).toEqual([]);
-    expect((await fetch(`http://127.0.0.1:${port}/api/tasks`)).status).toBe(401);
-    // Hooks and the task command carry the token and keep working.
-    const tasks = await fetch(`http://127.0.0.1:${port}/api/tasks`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(tasks.status).toBe(200);
+  }
+
+  it('gives nothing without a password, not even to the server token', async () => {
+    await refusedEverywhere(WS_CLOSE_SETUP, 'pixel_agents_session=9999999999999.forged');
+    expect((await login(PASSWORD)).status).toBe(401);
   });
 
-  it('gives a logged-in visitor the office and terminal, but not the password', async () => {
-    const owner = await admin();
-    await setPassword(owner, PASSWORD);
-    const cookie = await sessionCookie();
+  it('gives a locked visitor nothing once there is a password', async () => {
+    await choosePassword();
+    await refusedEverywhere(WS_CLOSE_LOCKED, 'pixel_agents_session=9999999999999.forged');
+  });
 
+  it('spends the setup code once, and refuses a wrong or expired one', async () => {
+    const code = createSetupCode();
+    expect((await setup('AAAA-AAAA-AAAA')).status).toBe(401);
+    expect((await setup(code, 'short')).status).toBe(400);
+    const file = path.join(tmpBase, '.pixel-agents', 'setup-code');
+    expect(fs.readFileSync(file, 'utf-8')).not.toContain(code.replace(/-/g, ''));
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    // Typed in lower case, without the dashes.
+    cookieOf(await setup(code.toLowerCase().replace(/-/g, '')));
+    expect((await setup(code)).status).toBe(409);
+
+    resetAuth();
+    expect((await setup(code)).status).toBe(410);
+    createSetupCode();
+    const record = JSON.parse(fs.readFileSync(file, 'utf-8')) as { hash: string };
+    fs.writeFileSync(file, JSON.stringify({ ...record, expiresAt: Date.now() - 1 }));
+    expect((await setup(code)).status).toBe(410);
+  });
+
+  it('gives a logged-in browser the office and the terminal', async () => {
+    const cookie = await choosePassword();
     const member = await open('/ws', cookie);
     send(member, { type: 'webviewReady' });
-    await vi.waitFor(() =>
-      expect(received(member, 'officeAccess')).toMatchObject({ readOnly: false }),
-    );
-    expect(received(member, 'passwordStatus')).toBeUndefined();
+    await vi.waitFor(() => expect(received(member, 'passwordStatus')).toBeDefined());
     const terminal = await open('/terminal/1', cookie);
     await vi.waitFor(() => expect(received(terminal, 'replay')).toBeDefined());
-
-    send(member, { type: 'setPassword', password: '' });
-    send(member, { type: 'setPassword', password: 'another password' });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect((await login(PASSWORD)).status).toBe(200);
   });
 
-  it('cuts connected clients and ends sessions when the password changes', async () => {
-    const viewer = await open('/ws');
-    const owner = await admin();
-    await setPassword(owner, PASSWORD);
-    expect(await viewer.closed).toBe(WS_CLOSE_LOCKED);
+  it('refuses a session or a setup under an unlisted Host or a foreign Origin', async () => {
+    const code = createSetupCode();
+    const rebound = { origin: 'http://evil.example', host: 'evil.example' };
+    expect((await setup(code)).status).toBe(200);
+    const cookie = cookieOf(await login(PASSWORD));
+    const visitor = await open('/ws', cookie, rebound);
+    expect(await visitor.closed).toBe(WS_CLOSE_LOCKED);
+    expect((await login(PASSWORD, { origin: 'http://evil.example' })).status).toBe(403);
+  });
 
-    const cookie = await sessionCookie();
+  it('changes the password only with the current one, ending every session', async () => {
+    const cookie = await choosePassword();
     const member = await open('/ws', cookie);
     const terminal = await open('/terminal/1', cookie);
-    await setPassword(owner, 'a different password');
+    const next = 'a different password';
+
+    send(member, { type: 'setPassword', password: next, currentPassword: 'guess' });
+    await vi.waitFor(() => expect(received(member, 'passwordStatus')).toHaveProperty('error'));
+    expect((await login(PASSWORD)).status).toBe(200);
+
+    send(member, { type: 'setPassword', password: next, currentPassword: PASSWORD });
     expect(await member.closed).toBe(WS_CLOSE_LOCKED);
     expect(await terminal.closed).toBe(WS_CLOSE_LOCKED);
     expect(await (await open('/ws', cookie)).closed).toBe(WS_CLOSE_LOCKED);
-    expect(owner.socket.readyState).toBe(WebSocket.OPEN);
-  });
-
-  it('notices a password removed on the host, without a restart', async () => {
-    const owner = await admin();
-    await setPassword(owner, PASSWORD);
-    const member = await open('/ws', await sessionCookie());
-
-    expect(removePasswordFile()).toBe(true);
-
-    expect(await member.closed).toBe(WS_CLOSE_RECONNECT);
-    const viewer = await open('/ws');
-    send(viewer, { type: 'webviewReady' });
-    await vi.waitFor(() => expect(received(viewer, 'officeAccess')).toBeDefined());
-  });
-
-  it('stores only a hash, and refuses a short password', async () => {
-    const owner = await admin();
-    send(owner, { type: 'setPassword', password: 'short' });
-    await vi.waitFor(() => expect(received(owner, 'passwordStatus')).toHaveProperty('error'));
-    await setPassword(owner, PASSWORD);
+    expect((await login(next)).status).toBe(200);
     const file = path.join(tmpBase, '.pixel-agents', 'password');
-    expect(fs.readFileSync(file, 'utf-8')).not.toContain(PASSWORD);
+    expect(fs.readFileSync(file, 'utf-8')).not.toContain(next);
     if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
   });
 
-  it('rate-limits failed logins, even parallel ones, and refuses other origins', async () => {
-    await setPassword(await admin(), PASSWORD);
-    expect((await login(PASSWORD, { origin: 'http://evil.example' })).status).toBe(403);
+  it('notices a reset on the host, without a restart', async () => {
+    const member = await open('/ws', await choosePassword());
+    resetAuth();
+    expect(await member.closed).toBe(WS_CLOSE_SETUP);
+  });
 
+  it('keeps hooks and the task command on the token, for this machine only', async () => {
+    const bearer = { authorization: `Bearer ${token}` };
+    const tasks = (headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${port}/api/tasks`, { headers });
+    expect((await tasks({})).status).toBe(401);
+    expect((await tasks(bearer)).status).toBe(200);
+    expect((await tasks({ ...bearer, 'x-forwarded-for': '203.0.113.7' })).status).toBe(403);
+    expect((await post('/api/hooks/claude', {}, { ...bearer, via: '1.1 proxy' })).status).toBe(403);
+  });
+
+  it('rate-limits failed logins, even parallel ones', async () => {
+    await choosePassword();
     const statuses = await Promise.all(
       Array.from({ length: LOGIN_MAX_ATTEMPTS + 2 }, async () => (await login('guess')).status),
     );
-    expect(statuses.filter((s) => s === 401)).toHaveLength(LOGIN_MAX_ATTEMPTS);
-    expect(statuses.filter((s) => s === 429)).toHaveLength(2);
+    // The setup used one of the window's attempts.
+    expect(statuses.filter((s) => s === 401)).toHaveLength(LOGIN_MAX_ATTEMPTS - 1);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(3);
     expect((await login(PASSWORD)).status).toBe(429);
   });
 });

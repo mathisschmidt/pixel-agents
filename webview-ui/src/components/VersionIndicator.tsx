@@ -18,9 +18,6 @@ const NOTICE_BOTTOM = aboveRadio(VERSION_LABEL_BOTTOM_PX + VERSION_NOTICE_ABOVE_
 interface VersionIndicatorProps {
   currentVersion: string;
   lastSeenVersion: string;
-  /** Never show the "Updated to vX" notice -- a read-only office can't record
-   *  that it was seen, so it would come back on every load. */
-  hideUpdateNotice: boolean;
   onDismiss: () => void;
   onOpenChangelog: () => void;
 }
@@ -28,7 +25,6 @@ interface VersionIndicatorProps {
 export function VersionIndicator({
   currentVersion,
   lastSeenVersion,
-  hideUpdateNotice,
   onDismiss,
   onOpenChangelog,
 }: VersionIndicatorProps) {
@@ -38,7 +34,7 @@ export function VersionIndicator({
 
   const currentMajorMinor = toMajorMinor(currentVersion);
   const isUnseen = currentMajorMinor !== lastSeenVersion;
-  const showUpdateNotice = isUnseen && !dismissed && !hideUpdateNotice;
+  const showUpdateNotice = isUnseen && !dismissed;
 
   // Start fade-out after auto-close delay, then fully dismiss after the transition
   useEffect(() => {

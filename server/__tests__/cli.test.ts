@@ -142,7 +142,7 @@ describe('parseArgs', () => {
     });
   });
 
-  // 12. --allowed-host is repeatable and validated; --rotate-token is a switch
+  // 12. --allowed-host is repeatable and validated
   it('collects repeated --allowed-host values', () => {
     expect(parseArgs([]).allowedHosts).toEqual([]);
     expect(
@@ -155,11 +155,6 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--allowed-host'])).toThrow(/Missing value/);
     expect(() => parseArgs(['--allowed-host', 'evil@127.0.0.1'])).toThrow(CliArgsError);
     expect(() => parseArgs(['--allowed-host', '0.0.0.0'])).toThrow(CliArgsError);
-  });
-
-  it('parses --rotate-token', () => {
-    expect(parseArgs([]).rotateToken).toBe(false);
-    expect(parseArgs(['--rotate-token']).rotateToken).toBe(true);
   });
 });
 
@@ -255,27 +250,16 @@ describe('dist/cli.js entry-point guard', () => {
     return new URL(match[1]);
   }
 
-  /** The token the server actually minted, read from its own discovery file —
-   *  an independent witness, so a printed token that drifts from it fails. */
-  function mintedToken(tmpHome: string): string {
-    const raw = fs.readFileSync(path.join(tmpHome, '.pixel-agents', 'server.json'), 'utf-8');
-    return (JSON.parse(raw) as { token: string }).token;
-  }
-
-  // The printed URL is the ONLY channel by which a real browser obtains the
-  // token, and the token is the whole privilege gate (httpServer.ts
-  // standaloneTokenValid). A bare URL, or one carrying the wrong token, ships a
-  // silently read-only session: the office renders, and the hooks toggle is
-  // refused with no way for the operator to find out why. Nothing else in this
-  // repo reads the CLI's stdout, so nothing else can catch that.
-  itBuilt('prints a URL carrying the token the server actually minted', async () => {
+  // The URL holds no secret; the setup code beside it is how an operator gets in.
+  itBuilt('prints a bare URL and, with no password yet, a setup code', async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pxl-cli-url-'));
     await runCliServer(tmpHome, async ({ output, port }) => {
       await waitForCondition(() => URL_LINE.test(output()));
       const url = printedUrl(output());
 
-      expect(url.searchParams.get('token')).toBe(mintedToken(tmpHome));
+      expect(url.search).toBe('');
       expect(url.port).toBe(port.toString());
+      expect(output()).toMatch(/Setup code: [A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}/);
       // And it is browsable as printed — the SPA, not a 404 or a dead host.
       const response = await fetch(url);
       expect(response.status).toBe(200);
@@ -285,11 +269,8 @@ describe('dist/cli.js entry-point guard', () => {
 
   // `--host 0.0.0.0` is a BIND target, not an address to browse to: printing
   // `http://0.0.0.0:PORT` hands the operator a URL that is dead on Windows and
-  // merely accidental elsewhere (macOS happens to route it to loopback, so
-  // "does it load" alone would not catch this — hence the explicit check that
-  // the DISPLAYED host is a loopback address). `::` and `''` take the same
-  // branch and are left untested here: binding them needs IPv6 on the runner,
-  // which is not a property of ours to depend on.
+  // merely accidental elsewhere. `::` and `''` take the same branch and are
+  // left untested here: binding them needs IPv6 on the runner.
   itBuilt('prints a reachable loopback host when bound to the 0.0.0.0 wildcard', async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pxl-cli-wildcard-'));
     await runCliServer(
@@ -300,8 +281,6 @@ describe('dist/cli.js entry-point guard', () => {
 
         expect(url.hostname).not.toBe('0.0.0.0');
         expect(['127.0.0.1', 'localhost', '[::1]', '::1']).toContain(url.hostname);
-        // The wildcard bind must not cost the operator the token either.
-        expect(url.searchParams.get('token')).toBe(mintedToken(tmpHome));
         expect((await fetch(url)).status).toBe(200);
       },
       '0.0.0.0',

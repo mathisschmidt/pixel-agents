@@ -50,8 +50,6 @@ interface TaskBoardModalProps {
    *  role's tasks. Null: the office's board, every task. */
   room?: TaskBoardRoom | null;
   onClose: () => void;
-  /** A read-only office shows the board but changes nothing. */
-  readOnly: boolean;
   /** The office can launch the task writer (standalone, with a terminal). */
   canLaunchWriter: boolean;
   /** Launch the task writer (its terminal opens like any launch's). */
@@ -66,7 +64,6 @@ export function TaskBoardModal({
   isOpen,
   room = null,
   onClose,
-  readOnly,
   canLaunchWriter,
   onLaunchWriter,
   agentOf,
@@ -214,7 +211,7 @@ export function TaskBoardModal({
           ))}
         </div>
 
-        {!readOnly && !openTask && (
+        {!openTask && (
           <QuickTaskBar
             quickTasks={quickTasks}
             editing={editQuick}
@@ -228,7 +225,7 @@ export function TaskBoardModal({
           />
         )}
 
-        {!readOnly && !openTask && (
+        {!openTask && (
           <form
             onSubmit={add}
             aria-label="New task"
@@ -325,7 +322,6 @@ export function TaskBoardModal({
             key={openTask.id}
             task={openTask}
             roles={roles}
-            readOnly={readOnly}
             agentOf={agentOf}
             onClose={() => setOpenTaskId(null)}
           />
@@ -435,13 +431,11 @@ const ago = (at: number, now: number): string => {
 function TaskDetail({
   task,
   roles,
-  readOnly,
   agentOf,
   onClose,
 }: {
   task: Task;
   roles: readonly string[];
-  readOnly: boolean;
   agentOf: (agentId: number) => TaskAgent | undefined;
   onClose: () => void;
 }) {
@@ -495,7 +489,6 @@ function TaskDetail({
         <input
           type="text"
           value={title}
-          disabled={readOnly}
           maxLength={MAX_TASK_TITLE_LENGTH}
           onChange={(e) => setTitle(e.target.value)}
           className={FIELD}
@@ -505,7 +498,6 @@ function TaskDetail({
         Details
         <textarea
           value={details}
-          disabled={readOnly}
           rows={8}
           maxLength={MAX_TASK_DETAILS_LENGTH}
           placeholder="What to do, where, what should come back"
@@ -516,12 +508,7 @@ function TaskDetail({
       <div className="flex flex-wrap gap-8">
         <label className="flex flex-col gap-2 text-xs text-text-muted">
           Role
-          <select
-            value={role}
-            disabled={readOnly}
-            onChange={(e) => setRole(e.target.value)}
-            className={FIELD}
-          >
+          <select value={role} onChange={(e) => setRole(e.target.value)} className={FIELD}>
             <option value="">Any role</option>
             {roleChoices.map((r) => (
               <option key={r} value={r}>
@@ -534,7 +521,6 @@ function TaskDetail({
           Column
           <select
             value={state}
-            disabled={readOnly}
             onChange={(e) => setState(e.target.value as TaskState)}
             className={FIELD}
           >
@@ -559,31 +545,29 @@ function TaskDetail({
           )}
         </div>
       </div>
-      {!readOnly && (
-        <div className="flex flex-wrap items-center gap-6">
-          <Button
-            type="submit"
-            variant="accent"
-            size="md"
-            icon="save"
-            disabled={!dirty || !title.trim()}
-          >
-            Save
-          </Button>
-          <Button type="button" size="md" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <ArmedButton
-            className="ml-auto text-sm py-2 px-8 border-2 border-border bg-btn-bg cursor-pointer"
-            label="Delete"
-            confirmLabel="Press again to delete"
-            onConfirm={() => {
-              transport.send({ type: 'removeTask', id: task.id });
-              onClose();
-            }}
-          />
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-6">
+        <Button
+          type="submit"
+          variant="accent"
+          size="md"
+          icon="save"
+          disabled={!dirty || !title.trim()}
+        >
+          Save
+        </Button>
+        <Button type="button" size="md" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <ArmedButton
+          className="ml-auto text-sm py-2 px-8 border-2 border-border bg-btn-bg cursor-pointer"
+          label="Delete"
+          confirmLabel="Press again to delete"
+          onConfirm={() => {
+            transport.send({ type: 'removeTask', id: task.id });
+            onClose();
+          }}
+        />
+      </div>
     </form>
   );
 }

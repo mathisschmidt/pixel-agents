@@ -1,5 +1,5 @@
 /**
- * The MCP servers as the office knows them (`mcpServersLoaded`, privileged offices only),
+ * The MCP servers as the office knows them (`mcpServersLoaded`),
  * kept outside React like the skill library: the list, which furniture shows which server,
  * the last refusal, and the panel's open state. The office never changes its copy: it asks
  * (saveMcpServer, ...) and redraws from the answer.
@@ -21,7 +21,7 @@ export interface McpState {
   canEditGlobal: boolean;
   /** Where the global servers live ("Claude Code"). */
   globalLabel: string;
-  /** Whether the server sent the list (a read-only office never gets it). */
+  /** Whether the server sent the list (VS Code never sends it). */
   loaded: boolean;
   /** The last refusal; `seq` rises with each. */
   rejection: { name: string; reason: string; seq: number } | null;

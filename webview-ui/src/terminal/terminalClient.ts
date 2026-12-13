@@ -12,7 +12,6 @@
 import { TERMINAL_WS_PREFIX } from '../../../core/src/constants.js';
 import { parseServerFrame } from '../../../core/src/terminalFrames.js';
 import { reconnectDelayMs } from '../transport/reconnectBackoff.js';
-import { serverToken } from '../transport/serverToken.js';
 
 export interface TerminalConnectionHandlers {
   onOutput(data: string): void;
@@ -55,14 +54,9 @@ export class TerminalConnection {
     if (this.disposed || this.exited) return;
     this.handlers.onStatusChange(this.attempt === 0 ? 'connecting' : 'reconnecting');
 
-    // The token is the one this page was opened with (transport/serverToken.ts);
-    // the server never hands it out over HTTP. A password session has none: its
-    // cookie rides the handshake instead.
+    // The session cookie rides the handshake.
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const query = serverToken === null ? '' : `?token=${encodeURIComponent(serverToken)}`;
-    const url = `${protocol}//${window.location.host}${TERMINAL_WS_PREFIX}/${String(
-      this.agentId,
-    )}${query}`;
+    const url = `${protocol}//${window.location.host}${TERMINAL_WS_PREFIX}/${String(this.agentId)}`;
     const socket = new WebSocket(url);
     this.socket = socket;
 
@@ -89,7 +83,7 @@ export class TerminalConnection {
 
     socket.onclose = (event: CloseEvent) => {
       if (this.disposed || this.exited) return;
-      // An application close code (bad token, forbidden origin, no such
+      // An application close code (not logged in, forbidden origin, no such
       // session) is final: retrying can't fix any of them, and hammering an
       // auth-rejecting endpoint is pointless.
       if (event.code >= 4000 && event.code < 5000) {

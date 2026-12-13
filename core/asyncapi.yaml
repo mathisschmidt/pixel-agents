@@ -112,7 +112,6 @@ components:
         - $ref: '#/components/schemas/WallTilesLoaded'
         - $ref: '#/components/schemas/CarpetTilesLoaded'
         # Settings & config
-        - $ref: '#/components/schemas/OfficeAccess'
         - $ref: '#/components/schemas/PasswordStatus'
         - $ref: '#/components/schemas/SettingsLoaded'
         - $ref: '#/components/schemas/BypassPermissionsUpdated'
@@ -911,7 +910,7 @@ components:
         Ask this client to run the first-run hooks consent dialog. Sent during the
         `webviewReady` handshake when the hooks preference is on, consent has not
         been recorded, and nothing of ours is installed — and, in standalone, only
-        on privileged (tokened) connections, since an untokened spectator could not
+        on logged-in connections, since nobody else could
         act on it anyway (its `hooksConsentResponse` would be ignored).
 
         Carries the provider being asked about and its disclosure copy so the
@@ -1044,7 +1043,7 @@ components:
 
     McpServersLoaded:
       description: |
-        Every MCP server the agents can use (standalone, privileged offices only: a server's
+        Every MCP server the agents can use (standalone: a server's
         command, environment and headers may hold secrets). The global ones are the CLI's
         own user-scope servers (Claude Code: `claude mcp add --scope user`), so every
         session of it has them, inside the office or not; the others are the office's,
@@ -1118,7 +1117,7 @@ components:
 
     CharactersMadeGlobal:
       description: |
-        Characters the move to one Directory per character made global (privileged offices
+        Characters the move to one Directory per character made global (standalone
         only): each was a default character of several Directories, so it could not be
         attached to one of them. Sent on `webviewReady` while the list is not empty (only
         the ones still in the cast and still global), and broadcast empty once an office
@@ -1489,35 +1488,16 @@ components:
 
     PasswordStatus:
       description: >-
-        Whether password protection is on. Standalone only, and only to token
-        holders: its absence hides the setting. `error` says why a change was
-        not saved.
+        This office has a password the client may change (standalone only; sent
+        first on webviewReady). `error` says why a change was not saved.
       type: object
       additionalProperties: false
-      required: [type, enabled]
+      required: [type]
       properties:
         type:
           const: passwordStatus
-        enabled:
-          type: boolean
         error:
           type: string
-
-    OfficeAccess:
-      description: >-
-        Whether this connection may change anything. A read-only office (no
-        valid server token, or a Host outside the allowlist) can load and watch
-        the office but every change it sends is refused, so the client hides
-        the controls that would send one. Sent first on webviewReady; a client
-        that never receives it is not read-only.
-      type: object
-      additionalProperties: false
-      required: [type, readOnly]
-      properties:
-        type:
-          const: officeAccess
-        readOnly:
-          type: boolean
 
     TerminalAvailability:
       description: >-
@@ -1670,15 +1650,17 @@ components:
 
     SetPassword:
       description: >-
-        Set or change the office's password; empty removes it. Honoured from
-        token holders only, never from a password session.
+        Change the office's password. The current one is proved again, and the
+        change ends every session, this one included.
       type: object
       additionalProperties: false
-      required: [type, password]
+      required: [type, password, currentPassword]
       properties:
         type:
           const: setPassword
         password:
+          type: string
+        currentPassword:
           type: string
 
     SetSoundEnabled:
@@ -1768,9 +1750,7 @@ components:
         clearing a recorded grant or decline — so the ask genuinely returns on
         the next connect. Any unrecognized value writes NOTHING and the user is
         asked again — a malformed choice must never be read as approval, a
-        durable decline, or an uninstall trigger. The server ignores this
-        message on unprivileged standalone connections, which were never sent
-        the request.
+        durable decline, or an uninstall trigger.
       type: object
       additionalProperties: false
       required: [type, providerId, choice]

@@ -3,10 +3,6 @@
  * provider's usage bridge sent, kept in ~/.pixel-agents/usage-limits.json so a
  * restarted server still has it (reports only arrive while a CLI session is
  * open). Shared by both surfaces.
- *
- * Usage is the operator's account data, so it goes to privileged clients only:
- * the handshake sends it only to them and httpServer drops these broadcasts on
- * read-only sockets (PRIVILEGED_BROADCAST_TYPES).
  */
 
 import * as fs from 'fs';
@@ -24,14 +20,6 @@ import { isRecord } from './serverConfig.js';
 interface StoredUsage extends ReportedUsage {
   updatedAt: number;
 }
-
-/** Wire message types only privileged sockets receive. */
-export const PRIVILEGED_BROADCAST_TYPES: ReadonlySet<string> = new Set([
-  'usageLimits',
-  'usageBridgeStatus',
-  // MCP server configs may hold secrets (env, headers)
-  'mcpServersLoaded',
-]);
 
 let cache: Record<string, StoredUsage> | null = null;
 
@@ -157,7 +145,7 @@ export function usageBridgeStatusMessage(
   };
 }
 
-/** What a privileged office is told about usage when it connects: for each
+/** What an office is told about usage when it connects: for each
  *  provider with a usage bridge, in registration order, its install state and
  *  then its last known usage. Both surfaces' handshakes send exactly this. */
 export function usageSnapshotMessages(): Array<UsageBridgeStatus | UsageLimits> {

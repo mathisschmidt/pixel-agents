@@ -103,14 +103,12 @@ export const MAX_PORT = 65_535;
 export const SERVER_REGISTRY_PROTOCOL_VERSION = 1;
 
 // ── WebSocket close codes (application range 4000-4999) ────
-/** The handshake's token is missing or wrong: the embedded `/ws` Bearer header,
- *  or the `?token=` query on `/terminal/:agentId` (an untokened standalone `/ws`
- *  still connects, unprivileged -- see wsAuth.ts). */
+/** The embedded `/ws` handshake's Bearer token is missing or wrong. */
 export const WS_CLOSE_UNAUTHORIZED = 4001;
 
 /** Standalone mode: the handshake's Origin is not this server's own origin.
  *  WebSocket connects bypass CORS, so this is the only thing standing between
- *  a drive-by web page and the privileged client-message channel. */
+ *  a drive-by web page and the client-message channel. */
 export const WS_CLOSE_FORBIDDEN_ORIGIN = 4003;
 /** Terminal socket: the agent has no PTY on this server (never spawned, or
  *  already exited). The route only ever attaches; it cannot start one. */
@@ -133,10 +131,10 @@ export const MAX_HOOK_BODY_SIZE = 65_536; // 64KB
  *  See docs/design/standalone-terminal.md. */
 export const PTY_MODULE_CANDIDATES = ['@lydell/node-pty', 'node-pty'] as const;
 /** Loopback hostnames. Used to warn when the server binds off-loopback, and
- *  always part of the privileged-Host allowlist (wsAuth.privilegedHostnames). */
+ *  always part of the Host allowlist (wsAuth.privilegedHostnames). */
 export const LOOPBACK_HOSTNAMES = ['127.0.0.1', 'localhost', '::1'] as const;
 /** Wildcard bind addresses: listen targets, never a name a browser sends as
- *  Host, so binding to one adds nothing to the privileged-Host allowlist. */
+ *  Host, so binding to one adds nothing to the Host allowlist. */
 export const WILDCARD_HOSTNAMES = ['0.0.0.0', '::'] as const;
 
 /** Scrollback lines the per-session headless-xterm mirror retains. Matches the
@@ -178,25 +176,20 @@ export const PTY_HOST_SCRIPT = 'pty-host.js';
 /** unavailableReason() when the operator opted out with --no-terminal. Shown
  *  verbatim as the disabled + Agent button's tooltip in the browser. */
 export const TERMINAL_DISABLED_BY_FLAG_REASON = 'Terminal disabled with --no-terminal.';
-/** terminalAvailability reason for an UNPRIVILEGED /ws client (no valid token,
- *  or a Host outside the allowlist): the PTY may work, but this connection may
- *  not open one. Launching an agent starts a shell as the operator, so it is
- *  gated exactly like the hooks toggle (wsAuth.standaloneHandshakeVerdict). */
-export const TERMINAL_REQUIRES_TOKEN_REASON =
-  'Open the URL the CLI printed (with its ?token=), at localhost or a name passed with --allowed-host, to launch agents from this browser.';
 /** directoryRejected reason when the shared config write behind a Directory
  *  save or delete failed. The detail (permissions, disk full, ...) is on the
  *  host's console, where writeConfig logged it. */
 export const DIRECTORY_WRITE_FAILED_REASON =
   "Couldn't save the change: writing ~/.pixel-agents/config.json failed (see the host's log).";
-/** Standalone persists its server token here (mode 0600, beside server.json) so
- *  the tokened URL a browser bookmarked keeps working across restarts. The
- *  embedded (VS Code) server still mints a fresh token per process. */
-export const STANDALONE_TOKEN_FILE_NAME = 'standalone-token';
 
 // ── Password protection (standalone; see passwordGate.ts) ────
 /** The password record (scrypt hash), mode 0600, beside the standalone token. */
 export const PASSWORD_FILE_NAME = 'password';
+export const SETUP_CODE_FILE_NAME = 'setup-code';
+export const SETUP_CODE_LENGTH = 12;
+/** No 0/O or 1/I: the code is read off a terminal and typed. */
+export const SETUP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const SETUP_CODE_TTL_MS = 15 * 60_000;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 256;
 export const SESSION_COOKIE_NAME = 'pixel_agents_session';
@@ -206,8 +199,6 @@ export const LOGIN_MAX_ATTEMPTS = 5;
 export const LOGIN_WINDOW_MS = 60_000;
 /** How often a running server notices a password changed outside it. */
 export const PASSWORD_POLL_INTERVAL_MS = 1000;
-/** "Service restart": the client reconnects, and is judged afresh. */
-export const WS_CLOSE_RECONNECT = 1012;
 
 // ── ~/.pixel-agents Persistence ────────────────────────────
 export const PIXEL_AGENTS_DIR = '.pixel-agents';

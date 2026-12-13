@@ -27,15 +27,14 @@ interface MobileAgentBarProps {
   onAddDirectory: () => void;
   /** Pencil on a user-defined row — opens the modal pre-filled. */
   onEditDirectory: (directory: Directory) => void;
-  /** Opens the Characters view. Absent hides the roster arrow (a read-only
-   *  office). */
+  /** Opens the Characters view. Absent hides the roster arrow. */
   onOpenCharacters?: () => void;
   /** False when the server has no working PTY — the + card shows disabled. */
   canLaunch: boolean;
   launchUnavailableReason: string | null;
   getAppearance: (agentId: number) => AgentAppearance;
   statusFor: (agentId: number) => TabStatus | null;
-  /** Persist a dragged order; absent in a read-only office. */
+  /** Persist a dragged order. */
   onReorder?: (order: number[]) => void;
 }
 

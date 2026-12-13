@@ -4,9 +4,13 @@ import { transport } from '../transport/index.js';
 import { usePassword } from '../transport/passwordStore.js';
 import { Button } from './ui/Button.js';
 
-/** Set, change or remove the office password. Shown to token holders only. */
+const INPUT =
+  'flex-1 min-w-0 text-xs py-2 px-4 bg-bg border-2 border-border rounded-none text-text';
+
+/** Change the office password (standalone). Ends every session, this one too. */
 export function PasswordSetting() {
   const { status } = usePassword();
+  const [current, setCurrent] = useState('');
   const [draft, setDraft] = useState('');
   if (!status) return null;
 
@@ -15,14 +19,22 @@ export function PasswordSetting() {
       className="flex flex-col gap-4 py-4 px-10"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!draft) return;
-        transport.send({ type: 'setPassword', password: draft });
+        if (!current || !draft) return;
+        transport.send({ type: 'setPassword', password: draft, currentPassword: current });
+        setCurrent('');
         setDraft('');
       }}
     >
-      <span className="text-xs text-text-muted">
-        {status.enabled ? 'Password protection: on' : 'Password protection: off'}
-      </span>
+      <span className="text-xs text-text-muted">Change password</span>
+      <input
+        type="password"
+        autoComplete="current-password"
+        aria-label="Current password"
+        value={current}
+        placeholder="Current password"
+        onChange={(e) => setCurrent(e.target.value)}
+        className={INPUT}
+      />
       <div className="flex items-center gap-4">
         <input
           type="password"
@@ -31,22 +43,11 @@ export function PasswordSetting() {
           value={draft}
           placeholder="New password (8 or more)"
           onChange={(e) => setDraft(e.target.value)}
-          className="flex-1 min-w-0 text-xs py-2 px-4 bg-bg border-2 border-border rounded-none text-text"
+          className={INPUT}
         />
         <Button type="submit" variant="default" size="sm" className="shrink-0">
-          {status.enabled ? 'Change' : 'Set'}
+          Change
         </Button>
-        {status.enabled && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0"
-            onClick={() => transport.send({ type: 'setPassword', password: '' })}
-          >
-            Remove
-          </Button>
-        )}
       </div>
       {status.error && <span className="text-xs text-status-error">{status.error}</span>}
     </form>

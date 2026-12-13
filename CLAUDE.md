@@ -16,7 +16,7 @@ Top level: `core/` (protocol + interfaces), `server/`, `adapters/vscode/`, `webv
 - **`createTransport()` is the only runtime branching point in the UI**; everything else uses `MessageTransport`.
 - **No transport call outside the store's broadcast layer** (`server/`). No module calls a transport method directly.
 - **Never rewrite a settings.json shape we did not author**; hooks consent is asked before the first write; hooks-off is persisted only after a successful uninstall (`docs/claude/lessons-and-decisions.md` → Key Decisions).
-- **`/ws` messages are privileged by default**: an unprivileged client is read-only (`refuseReadOnly` gate). Never treat a network position as proof of locality.
+- **Standalone gives nothing without a session**: `/ws` and `/terminal/:agentId` refuse before anything is sent; there is no read-only tier and no token in a URL. Never treat a network position alone as proof of identity.
 - **Use the `CONTEXT.md` vocabulary** (Agent, Sub-agent, Teammate, Lead, Asleep, Directory…).
 - **UI**: pixel art only (`borderRadius: 0`, hard shadows, FS Pixel Sans, 8×8 icons at whole-number scale, numbers through `PixelText`). ESLint rules `no-inline-colors`, `pixel-shadow`, `pixel-font` are errors.
 - **Music**: the order of random draws in the composer is part of the song-code format; `musicComposer.test.ts` pins it.

@@ -16,7 +16,7 @@ interface AgentCardListProps {
   /** The scroller's own classes and style: everything that differs per shell. */
   className: string;
   style?: CSSProperties;
-  /** Persist a dragged order; absent where reordering is off (read-only office). */
+  /** Persist a dragged order; absent where reordering is off. */
   onReorder?: (order: number[]) => void;
   /** A touch tap on a card, with its touchend (see useCardReorder). */
   onTouchTap?: (agentId: number, e: TouchEvent) => void;

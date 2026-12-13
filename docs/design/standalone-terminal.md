@@ -179,68 +179,16 @@ failed module resolution (availability broadcast, session route, launcher), so t
 a disabled + Agent button with the reason and never opens a terminal socket. This is the intended
 configuration for a watch-only dashboard, especially one bound off-loopback.
 
-### One privilege model with `/ws`
+### One gate with `/ws`
 
-`/ws` (see `httpServer.ts`, `standaloneTokenValid`) separates _connecting_ from _acting_: any
-same-origin page may connect and watch the office, but messages that reach outside
-`~/.pixel-agents/` are honoured only on a **privileged** connection — one whose handshake carried
-the server token as `?token=`, i.e. a page opened from the URL the CLI printed. Nothing about a
-network position (peer address, `Host`, `Origin`) is ever consulted for privilege, because every
-position is reproducible by a forwarder or a rebound page.
-
-The terminal is the second privileged surface, and it follows that model exactly:
-
-- An unprivileged `/ws` connection is read-only: one gate at the top of `handleClientMessage`
-  refuses every message except `webviewReady`, so `launchAgent` and `closeAgent` (like every other
-  change) need the token. An untokened client is told the terminal is unavailable, with the
-  reason, so the **+ Agent** button explains itself instead of silently doing nothing.
-- **`GET /terminal/:agentId`** requires the same token, carried the same way as `/ws`: in the
-  handshake's `?token=` query, checked by the same `standaloneTokenValid` in
-  `server/src/wsAuth.ts` (constant-time compare, length-guarded). One predicate, one carry, one
-  thing to audit. WebSocket connections are exempt from CORS, so without the token any page the
-  user visits could open `ws://127.0.0.1:<port>/terminal/1` and get a shell; port-scanning
-  localhost from a web page is a well-known, practical attack.
-
-  _Why `?token=` is safe to log-adjacent code:_ standalone runs Fastify with a request logger,
-  which would write `req.url` for every handshake. The logger's request serializer redacts the
-  token value before the line is written (`redactTokenQuery`), so neither `/ws` nor the terminal
-  socket ever puts the secret in stdout or a log file. An earlier iteration carried the terminal
-  token as a `Sec-WebSocket-Protocol` value to dodge the log instead; that left `/ws` leaking and
-  gave the same secret two carry mechanisms and two comparison paths, so it was replaced.
-
-### How the token reaches the browser
-
-Only inside the URL the CLI prints. The SPA reads `?token=` once at load
-(`webview-ui/src/transport/serverToken.ts`) and uses it for both the `/ws` handshake and every
-terminal socket. **The server never hands the token out over HTTP.** An earlier iteration served
-it from a same-origin `GET /api/terminal/session` guarded by `Origin`/`Host` checks; that makes two
-attacker-supplied headers the gate, and it was dropped in favour of the `/ws` model when the two
-were reconciled.
-
-Privilege on BOTH sockets is one predicate, `standaloneHandshakeVerdict` (`server/src/wsAuth.ts`):
-the token, arriving under an allowed `Host`. The allowlist is loopback, the bind address when it is
-a specific one, and every `--allowed-host` name. It is defence in depth on top of the token, never
-the gate: it blunts DNS rebinding, where a rebound page reaches 127.0.0.1 while its `Host` is still
-the attacker's domain. The terminal socket additionally applies the same-origin check.
-
-An earlier iteration enforced a loopback-only `Host` on the terminal socket alone, and only when
-bound to loopback. That broke reverse proxies (Tailscale Serve forwards to 127.0.0.1 with its public
-name as `Host`), and the only escape was `--host 0.0.0.0` — which also exposes the port, and the
-token in transit, to the LAN over plain HTTP. The explicit allowlist keeps the bind on loopback, and
-applying it to `/ws` too means no privileged path is weaker than another. A tokened `/ws` connection
-under an unlisted `Host` stays read-only and the server logs the `--allowed-host` hint.
+The terminal is the most sensitive surface: WebSocket connections are exempt from CORS, so any page
+the user visits could open `ws://127.0.0.1:<port>/terminal/1`. `/terminal/:agentId` therefore applies
+the `/ws` gate: same origin, an allowed `Host`, and a session cookie from the password login. A client
+that is not logged in is closed before any byte of the screen is sent. No secret travels in a URL.
+See `docs/claude/server-runtime.md` and `docs/design/security.md`.
 
 ### Other properties
 
-- The standalone token is persisted in `~/.pixel-agents/standalone-token` (mode `0o600`; the
-  directory itself is usually created earlier by config/layout persistence with the default mode,
-  so the file's own mode is the protection) so the printed URL survives restarts — a bookmark or
-  home-screen web app pointing at a long-running server keeps working. The embedded (VS Code)
-  server still mints a `crypto.randomUUID()` per process. A persisted token never expires, so
-  `--rotate-token` is the revocation path for a leaked URL: it replaces the file (tmp + rename, 0600) and every URL carrying the old token stops granting privilege, on every device. It is
-  refused while another standalone server is running, which would keep honouring the old token.
-  The token stays in the address bar on purpose (stripping it would break bookmarks); the SPA
-  sets `referrer: no-referrer` so it never leaves as a Referer.
 - A second `npx pixel-agents` reuses a running standalone server only when its access matches
   (`ServerConfig.standalone`: terminal on/off, bind host, allowed hosts). Otherwise `--no-terminal`
   would report the terminal off while attaching the user to a server that has one.
@@ -252,11 +200,9 @@ under an unlisted `Host` stays read-only and the server logs the `--allowed-host
   synthesized click link providers need, so a tap looks up the plain URL under the tapped cell
   itself (`urlAtCell`, same pattern as the addon) and sends it through the same opener. OSC 8
   links are click-only, since xterm exposes no public per-cell link lookup.
-- Every token comparison in the server -- hook Bearer, embedded `/ws` Bearer, standalone `/ws`
-  and terminal `?token=` -- goes through the one `timingSafeStringEqual` in `wsAuth.ts`.
 - The PTY inherits the server's uid/gid — no privilege boundary is claimed or implied. This
   feature does not make a local shell _more_ reachable to a local user; it makes it reachable
-  to a _browser page_, which is exactly what the token prevents.
+  to a _browser page_, which is exactly what the login prevents.
 - `/terminal/:agentId` only attaches to PTYs that this server spawned, keyed by agent id. It
   cannot spawn a process on its own and cannot attach to externally-detected (non-PTY) agents.
 
@@ -365,7 +311,7 @@ RemotePtySessions ── Unix socket ──────▶ startPtyHost()
   `buildLaunchCommand`, pre-registering the expected JSONL, polling for it, and wiring the
   existing file-watcher + session-router machinery.
 - `standalone` `launchAgent` / `closeAgent` handling (close now kills the PTY).
-- `GET /terminal/:agentId` WS, token-authenticated; `launchAgent`/`closeAgent` honoured on privileged `/ws` only.
+- `GET /terminal/:agentId` WS, session-authenticated, like `/ws`.
 - Three additive AsyncAPI `ServerMessage` variants.
 - xterm.js drawer in the SPA: a right-docked panel the office reflows beside (clamped to the
   viewport so the card bar stays on screen), one tab per PTY-backed agent, character-click
@@ -407,10 +353,9 @@ pins the `--no-terminal` degradation (launch disabled with its reason, hook-driv
 render). Both skip on Windows, where spawning the `.cmd` mock shim through a PTY is untested.
 
 The security negatives are pinned at the unit level, against a real server where a socket is
-involved: `terminalRoutes.test.ts` (no token, wrong token, same-length token, valid token from a
+involved: `terminalRoutes.test.ts` (no session, forged session, a session from a
 foreign origin, DNS-rebound attach, attach to an agent with no terminal) and
-`clientMessageHandler.test.ts` (every mutating message from an untokened `/ws` client changes
-nothing on disk, and `webviewReady` tells that client why the terminal is unavailable). Not covered end to end: the module-failure
+`passwordProtection.test.ts` (nothing on any channel without a session). Not covered end to end: the module-failure
 degradation path (see open question 3).
 
 ## Risks
@@ -423,9 +368,9 @@ degradation path (see open question 3).
   macOS/Linux, but skips the PTY-launch path on Windows: it spawns `claude` directly (no shell
   hop), and running a `.cmd` shim that way is exactly the untested part.
 - **`npx` install size.** Adds one prebuilt `.node` (~100–200 KB) for the host platform only.
-- **Non-loopback `--host`.** A user who sets `--host 0.0.0.0` exposes a token-guarded shell.
+- **Non-loopback `--host`.** A user who sets `--host 0.0.0.0` exposes a password-guarded shell.
   Warned at startup; not blocked (blocking would be a behavior change to an existing flag).
-  `--no-terminal` is the sanctioned answer for network-exposed watch-only dashboards.
+  `--no-terminal` removes the terminal.
 - **Probe cost.** The availability probe spawns and kills a real PTY once per process. It runs
   lazily on first use, not at boot, so a user who never opens a terminal never pays it.
 
@@ -444,9 +389,6 @@ dispose`) that both surfaces implement, or stay the VS Code adoption helper it i
 
 Resolved since the first draft:
 
-- **`/ws` privilege.** `/ws` separates connecting (same-origin viewers) from acting (the
-  `?token=` the CLI printed), and the terminal rides that same privilege bit — see "One privilege
-  model with `/ws`".
 - **Directory picker.** `+ Agent` opens the launch drawer on both hosts; standalone contributes
   its start directory as a host Directory, and user-defined Directories are shared machine-wide
   (`server/src/directories.ts`).

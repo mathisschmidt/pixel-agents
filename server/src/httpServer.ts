@@ -4,7 +4,12 @@ import fastifyWebsocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
 
-import { LOGIN_PATH, WS_CLOSE_LOCKED } from '../../core/src/constants.js';
+import {
+  LOGIN_PATH,
+  SETUP_PATH,
+  WS_CLOSE_LOCKED,
+  WS_CLOSE_SETUP,
+} from '../../core/src/constants.js';
 import { agentCreatedMessage } from './agentMessages.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
@@ -22,7 +27,6 @@ import {
   TASKS_API_PATH,
   USAGE_API_PREFIX,
   WS_CLOSE_FORBIDDEN_ORIGIN,
-  WS_CLOSE_RECONNECT,
   WS_CLOSE_UNAUTHORIZED,
 } from './constants.js';
 import { applyReportedContext } from './contextUsage.js';
@@ -35,17 +39,13 @@ import { castRoles } from './taskBoard/taskWriter.js';
 import { registerTerminalRoutes } from './terminal/terminalRoutes.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
 import type { AgentState } from './types.js';
-import {
-  PRIVILEGED_BROADCAST_TYPES,
-  recordUsageReport,
-  usageLimitsMessage,
-} from './usageLimits.js';
+import { recordUsageReport, usageLimitsMessage } from './usageLimits.js';
 import {
   bearerTokenValid,
+  hostAllowed,
   isAllowedWebSocketOrigin,
+  isDirectLocalRequest,
   privilegedHostnames,
-  redactTokenQuery,
-  standaloneHandshakeVerdict,
 } from './wsAuth.js';
 
 /** Options for creating the HTTP + WebSocket server. */
@@ -83,7 +83,7 @@ export interface HttpServerOptions {
    *  Bars toggle installs the status line bridge script. */
   packageRoot?: string;
   /** Extra Host names (beyond loopback and a specific bind address) a
-   *  privileged standalone handshake may arrive under -- e.g. a reverse proxy's
+   *  standalone browser may arrive under -- e.g. a reverse proxy's
    *  public name. See wsAuth.privilegedHostnames. */
   allowedHosts?: readonly string[];
 }
@@ -104,11 +104,7 @@ const startTime = Date.now();
  */
 export async function createHttpServer(options: HttpServerOptions): Promise<HttpServerHandle> {
   const app = Fastify({
-    // Standalone logs every request. The privilege token rides `/ws?token=`
-    // and `/terminal/:id?token=` handshakes, so the url is redacted before it
-    // is written -- otherwise every (re)connect would put the secret in stdout
-    // and any log file (see wsAuth.redactTokenQuery).
-    logger: options.embedded ? false : { serializers: { req: serializeRequestForLog } },
+    logger: !options.embedded,
     bodyLimit: MAX_HOOK_BODY_SIZE,
   });
 
@@ -136,7 +132,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   const passwords = options.embedded ? undefined : new PasswordGate();
   if (passwords) {
     app.addHook('onClose', async () => passwords.dispose());
-    registerLoginRoute(app, passwords);
+    registerAuthRoutes(app, passwords, allowedHostnames);
   }
 
   registerHealthRoute(app);
@@ -145,7 +141,6 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   registerTaskRoutes(app, options);
   registerWebSocketRoute(app, options, allowedHostnames, passwords);
   registerTerminalRoutes(app, {
-    token: options.token,
     allowedHostnames,
     ptyManager: options.ptyManager,
     passwords,
@@ -170,34 +165,62 @@ function registerHealthRoute(app: FastifyInstance): void {
   }));
 }
 
-// ── Login ──────────────────────────────────────────────────────
+// ── Setup and login ────────────────────────────────────────────
 
-function registerLoginRoute(app: FastifyInstance, passwords: PasswordGate): void {
-  app.post<{ Body: { password: string } }>(
-    LOGIN_PATH,
-    {
-      schema: {
-        body: {
-          type: 'object',
-          properties: { password: { type: 'string' } },
-          required: ['password'],
-        },
+function registerAuthRoutes(
+  app: FastifyInstance,
+  passwords: PasswordGate,
+  allowedHostnames: ReadonlySet<string>,
+): void {
+  const body = (...fields: string[]) => ({
+    schema: {
+      body: {
+        type: 'object',
+        properties: Object.fromEntries(fields.map((f) => [f, { type: 'string' }])),
+        required: fields,
       },
     },
+  });
+  // Same-origin, under a listed name: no other page can guess through a visitor's browser.
+  const preHandler = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!isAllowedWebSocketOrigin(request.headers.origin, request.headers.host)) {
+      return reply.code(403).send('forbidden origin');
+    }
+    if (!hostAllowed(request.headers.host, allowedHostnames)) {
+      console.warn(
+        `[Pixel Agents] Refused a login via Host "${request.headers.host ?? ''}": restart with --allowed-host <that name> to allow it.`,
+      );
+      return reply.code(403).send('host not allowed');
+    }
+  };
+  const sendSession = (request: FastifyRequest, reply: FastifyReply, session: string) => {
+    const secure = request.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    reply.header(
+      'set-cookie',
+      `${SESSION_COOKIE_NAME}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_MS / 1000}${secure}`,
+    );
+    return reply.send('ok');
+  };
+
+  app.post<{ Body: { password: string } }>(
+    LOGIN_PATH,
+    { ...body('password'), preHandler },
     async (request, reply) => {
-      // Same-origin only, so no other page can guess through a visitor's browser.
-      if (!isAllowedWebSocketOrigin(request.headers.origin, request.headers.host)) {
-        return reply.code(403).send('forbidden origin');
-      }
       const result = await passwords.login(request.ip, request.body.password);
       if (result === 'limited') return reply.code(429).send('too many attempts');
       if (result === 'wrong') return reply.code(401).send('wrong password');
-      const secure = request.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-      reply.header(
-        'set-cookie',
-        `${SESSION_COOKIE_NAME}=${result.session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_MS / 1000}${secure}`,
-      );
-      return reply.send('ok');
+      return sendSession(request, reply, result.session);
+    },
+  );
+  app.post<{ Body: { code: string; password: string } }>(
+    SETUP_PATH,
+    { ...body('code', 'password'), preHandler },
+    async (request, reply) => {
+      const { code, password } = request.body;
+      const result = await passwords.setup(request.ip, code, password);
+      if (typeof result === 'object') return sendSession(request, reply, result.session);
+      const status = { wrong: 401, limited: 429, expired: 410, invalid: 400, exists: 409 };
+      return reply.code(status[result]).send(result);
     },
   );
 }
@@ -211,7 +234,7 @@ function registerHookRoute(app: FastifyInstance, options: HttpServerOptions): vo
   }>(
     `${HOOK_API_PREFIX}/:providerId`,
     {
-      preHandler: bearerAuth(options.token),
+      preHandler: machineAuth(options),
       schema: {
         params: {
           type: 'object',
@@ -243,7 +266,7 @@ function registerUsageRoute(app: FastifyInstance, options: HttpServerOptions): v
   app.post<{ Params: { providerId: string }; Body: unknown }>(
     `${USAGE_API_PREFIX}/:providerId`,
     {
-      preHandler: bearerAuth(options.token),
+      preHandler: machineAuth(options),
       schema: {
         params: {
           type: 'object',
@@ -269,13 +292,13 @@ function registerUsageRoute(app: FastifyInstance, options: HttpServerOptions): v
 /** Where scripts (the task writer's task command) list and add tasks. A task added here is
  *  broadcast like one added in an office, so every office and the dispatcher follow. */
 function registerTaskRoutes(app: FastifyInstance, options: HttpServerOptions): void {
-  app.get(TASKS_API_PATH, { preHandler: bearerAuth(options.token) }, async () => ({
+  app.get(TASKS_API_PATH, { preHandler: machineAuth(options) }, async () => ({
     tasks: getTasks(),
     roles: castRoles(),
   }));
   app.post<{ Body: unknown }>(
     TASKS_API_PATH,
-    { preHandler: bearerAuth(options.token) },
+    { preHandler: machineAuth(options) },
     async (request, reply) => {
       const task = addTask((message) => options.store.broadcast(message), request.body);
       if (!task) {
@@ -296,11 +319,9 @@ function registerWebSocketRoute(
   passwords: PasswordGate | undefined,
 ): void {
   app.get('/ws', { websocket: true }, (socket, request) => {
-    // CONNECTION gate. Embedded (VS Code) requires the Bearer token. Standalone
-    // requires a same-origin handshake instead (isAllowedWebSocketOrigin), so a
-    // non-browser local client with no Origin can still watch the office. What
-    // may be DONE over an accepted connection is a separate question, decided
-    // below.
+    // Embedded (VS Code) requires the Bearer token. Standalone requires a
+    // same-origin handshake, an allowed Host and a session: without them the
+    // client gets nothing at all, no snapshot and no broadcast.
     if (options.embedded) {
       if (!bearerTokenValid(request.headers.authorization, options.token)) {
         socket.close(WS_CLOSE_UNAUTHORIZED, 'unauthorized');
@@ -310,57 +331,26 @@ function registerWebSocketRoute(
       socket.close(WS_CLOSE_FORBIDDEN_ORIGIN, 'forbidden origin');
       return;
     }
-
-    // Both modes prove privilege with the SAME out-of-band secret, differently
-    // carried: embedded sends the Bearer token it was handed in-process;
-    // standalone sends the `?token=` the CLI printed in the local URL and the
-    // SPA forwarded on this handshake, and it must arrive under an allowed Host
-    // -- the same verdict the terminal socket applies. A network POSITION
-    // never grants privilege, because every position is reproducible by a
-    // forwarder; the Host allowlist can only take it away.
-    let privileged = options.embedded;
-    if (!options.embedded) {
-      const verdict = standaloneHandshakeVerdict(
-        request.url,
-        request.headers.host,
-        options.token,
-        allowedHostnames,
-      );
-      privileged = verdict === 'privileged';
-      if (verdict === 'untrusted-host') {
-        // The operator has the right URL but reached us under a name they never
-        // listed (typically a reverse proxy). Say how to fix it, or the session
-        // silently stays watch-only.
-        console.warn(
-          `[Pixel Agents] Tokened connection via Host "${request.headers.host ?? ''}" is read-only: restart with --allowed-host <that name> to allow changes from it.`,
-        );
-      }
-    }
-
-    // With a password set, a client with neither the token nor a session gets
-    // nothing at all: no snapshot, no broadcast.
-    const admin = !options.embedded && privileged;
     const passwordVersion = passwords?.version() ?? '';
-    if (passwords && passwordVersion && !admin) {
-      if (!passwords.hasSession(request.headers.cookie)) {
-        socket.close(WS_CLOSE_LOCKED, 'password required');
-        return;
-      }
-      privileged = true;
+    const lock = () => {
+      if (passwords?.version()) socket.close(WS_CLOSE_LOCKED, 'password required');
+      else socket.close(WS_CLOSE_SETUP, 'setup required');
+    };
+    if (
+      passwords &&
+      (!hostAllowed(request.headers.host, allowedHostnames) ||
+        !passwords.hasSession(request.headers.cookie))
+    ) {
+      lock();
+      return;
     }
 
     const { store } = options;
-    const sendPasswordStatus = () => {
-      if (passwords && admin) {
-        safeSend(socket, { type: 'passwordStatus', enabled: passwords.enabled() });
-      }
-    };
-    // A password change ends every connection that did not come with the token.
-    const offPassword = passwords?.onChange(() => {
-      if (admin) sendPasswordStatus();
-      else if (passwords.enabled()) socket.close(WS_CLOSE_LOCKED, 'password required');
-      else socket.close(WS_CLOSE_RECONNECT, 'password removed');
-    });
+    // A password change or reset ends every session.
+    const offPassword = passwords?.onChange(lock);
+    const changePassword = passwords
+      ? (current: string, next: string) => passwords.change(request.ip, current, next)
+      : undefined;
 
     // Pipe store events to WebSocket client
     const onAgentAdded = (id: number, agent: AgentState) => {
@@ -372,8 +362,6 @@ function registerWebSocketRoute(
     };
 
     const onBroadcast = (message: Record<string, unknown>) => {
-      // The operator's account usage is not for read-only viewers.
-      if (!privileged && PRIVILEGED_BROADCAST_TYPES.has(String(message.type))) return;
       safeSend(socket, message);
     };
 
@@ -386,7 +374,7 @@ function registerWebSocketRoute(
       // A closed (revoked) client may keep sending until its side answers.
       if (socket.readyState !== 1) return;
       // Changed since the handshake but not yet noticed by the poll.
-      if (passwords && !admin && passwords.version() !== passwordVersion) return;
+      if (passwords && passwords.version() !== passwordVersion) return;
       try {
         const msg = JSON.parse(data.toString()) as Record<string, unknown>;
         if (!options.embedded && msg.type) {
@@ -399,13 +387,11 @@ function registerWebSocketRoute(
           onSetHooksEnabled: options.onSetHooksEnabled,
           onReloadAssets: options.onReloadAssets,
           packageRoot: options.packageRoot,
-          privileged,
           ptyManager: options.ptyManager,
           monitor: options.monitor,
           mcp: options.mcp,
-          passwords: admin ? passwords : undefined,
+          changePassword,
         });
-        if (msg.type === 'webviewReady') sendPasswordStatus();
       } catch {
         // Malformed JSON, ignore
       }
@@ -422,25 +408,16 @@ function registerWebSocketRoute(
 
 // ── Auth Helper ────────────────────────────────────────────────
 
-function bearerAuth(expectedToken: string) {
+/** The machine-to-machine routes: the Bearer token and, on a standalone server
+ *  (which may sit behind a proxy), only from a process on this machine. */
+function machineAuth({ token, embedded }: HttpServerOptions) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!bearerTokenValid(request.headers.authorization, expectedToken)) {
-      reply.code(401).send('unauthorized');
+    if (!embedded && !isDirectLocalRequest(request.ip, request.headers)) {
+      return reply.code(403).send('local requests only');
     }
-  };
-}
-
-// ── Logging ────────────────────────────────────────────────────
-
-/** Fastify's default request serializer, minus the token query. Exported so a
- *  test can pin that the secret never reaches the log line. */
-export function serializeRequestForLog(request: FastifyRequest): Record<string, unknown> {
-  return {
-    method: request.method,
-    url: redactTokenQuery(request.url),
-    hostname: request.hostname,
-    remoteAddress: request.ip,
-    remotePort: request.socket.remotePort,
+    if (!bearerTokenValid(request.headers.authorization, token)) {
+      return reply.code(401).send('unauthorized');
+    }
   };
 }
 

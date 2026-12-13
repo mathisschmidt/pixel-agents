@@ -24,7 +24,6 @@ import type { AgentMonitor } from './monitor/monitor.js';
 import { launchProvider } from './providers/index.js';
 import type { ServerConfig, StandaloneAccess } from './serverConfig.js';
 import { isServerConfig, isServerTarget, sameStandaloneAccess } from './serverConfig.js';
-import { loadOrCreateStandaloneToken } from './serverToken.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
 import { normalizeHostname } from './wsAuth.js';
 
@@ -82,12 +81,8 @@ export class PixelAgentsServer {
     mcp?: McpLibrary;
     /** Package root holding dist/hooks/ (standalone; see HttpServerOptions). */
     packageRoot?: string;
-    /** Extra privileged Host names (standalone; see wsAuth.privilegedHostnames). */
+    /** Extra allowed Host names (standalone; see wsAuth.privilegedHostnames). */
     allowedHosts?: readonly string[];
-    /** Replace the persisted standalone token, revoking every URL that carried
-     *  the old one. Refused while another standalone server is running: it
-     *  would keep honouring the old token until it restarts. */
-    rotateToken?: boolean;
   }): Promise<ServerConfig> {
     const embedded = options?.embedded ?? true;
     const wantsSpa = !embedded;
@@ -112,14 +107,6 @@ export class PixelAgentsServer {
     // dead entries first so a crashed server's stale file never blocks
     // discovery of a live one.
     const registry = this.readAndPruneRegistry();
-    if (options?.rotateToken && !embedded) {
-      const running = registry.find((e) => e.servesSpa);
-      if (running) {
-        throw new Error(
-          `A standalone server is already running (PID ${running.pid}, port ${running.port}) and would keep accepting the old token. Stop it, then run --rotate-token again.`,
-        );
-      }
-    }
     const candidate = registry.find(
       (e) => e.servesSpa === wantsSpa && sameStandaloneAccess(e.standalone, standalone),
     );
@@ -133,12 +120,7 @@ export class PixelAgentsServer {
     }
 
     // Start our own server
-    // Standalone keeps one token across restarts so the tokened URL the CLI
-    // prints stays valid; embedded hands its token to the webview in-process and
-    // gains nothing from persistence.
-    const token = embedded
-      ? crypto.randomUUID()
-      : loadOrCreateStandaloneToken({ rotate: options?.rotateToken ?? false });
+    const token = crypto.randomUUID();
     const store = options?.store;
 
     const { app, port } = await createHttpServer({

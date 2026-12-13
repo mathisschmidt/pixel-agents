@@ -158,9 +158,6 @@ interface ExtensionMessageState {
   /** Whether the host lists its own Directories (workspace folders / start directory). */
   showHostDirectories: boolean;
   setShowHostDirectories: (v: boolean) => void;
-  /** A read-only office (standalone without the server token): every change it
-   *  sends is refused, so the UI hides the controls that would send one. */
-  officeReadOnly: boolean;
   // Terminal (standalone only; always false/empty under VS Code, which owns its
   // own terminals and never sends these messages)
   terminalAvailable: boolean;
@@ -234,7 +231,6 @@ export function useExtensionMessages(
   const [bypassPermissions, setBypassPermissions] = useState(false);
   const [showHostDirectories, setShowHostDirectories] = useState(false);
   // Never sent under VS Code, so it stays false there.
-  const [officeReadOnly, setOfficeReadOnly] = useState(false);
   // Terminal control plane (standalone only; the server never sends these in
   // VS Code mode, so terminalAvailable stays false and no terminal UI renders).
   const [terminalAvailable, setTerminalAvailable] = useState(false);
@@ -383,11 +379,6 @@ export function useExtensionMessages(
 
       if (msg.type === 'passwordStatus') {
         setPasswordStatus(msg);
-        return;
-      }
-
-      if (msg.type === 'officeAccess') {
-        setOfficeReadOnly(msg.readOnly === true);
         return;
       }
 
@@ -1022,7 +1013,6 @@ export function useExtensionMessages(
     setBypassPermissions,
     showHostDirectories,
     setShowHostDirectories,
-    officeReadOnly,
     terminalAvailable,
     terminalUnavailableReason,
     terminalAgentIds,

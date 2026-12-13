@@ -34,6 +34,7 @@ import {
   MAX_PORT,
   MIN_PORT,
   PTY_HOST_SCRIPT,
+  SETUP_CODE_TTL_MS,
   TERMINAL_DISABLED_BY_FLAG_REASON,
   WILDCARD_HOSTNAMES,
 } from './constants.js';
@@ -43,7 +44,7 @@ import { FileStateAdapter } from './fileStateAdapter.js';
 import { hostDirectory } from './hostDirectory.js';
 import { McpLibrary } from './mcp/mcpLibrary.js';
 import { AgentMonitor } from './monitor/monitor.js';
-import { removePasswordFile } from './passwordGate.js';
+import { createSetupCode, passwordIsSet, resetAuth } from './passwordGate.js';
 import {
   bundledProviderIds,
   copyHookScript,
@@ -87,13 +88,11 @@ export interface CliArgs {
    *  browser can neither launch them nor attach to their terminals. */
   terminal: boolean;
   /** --allowed-host names (repeatable): extra Host names, beyond loopback and a
-   *  specific --host, that a tokened browser session is privileged under --
+   *  specific --host, that a browser may log in under --
    *  typically a reverse proxy's public name. See wsAuth.privilegedHostnames. */
   allowedHosts: string[];
-  /** --rotate-token: replace the persisted server token before starting. */
-  rotateToken: boolean;
-  /** --remove-password: the recovery path for a forgotten password; then exit. */
-  removePassword: boolean;
+  /** --reset-auth: the recovery path for a forgotten password; then exit. */
+  resetAuth: boolean;
   /** --pty-host (development only): keep the agents' terminals in a separate
    *  long-lived process, so restarting the server doesn't end them. */
   ptyHost: boolean;
@@ -118,8 +117,7 @@ export function parseArgs(argv: string[]): CliArgs {
     host: '127.0.0.1',
     terminal: true,
     allowedHosts: [],
-    rotateToken: false,
-    removePassword: false,
+    resetAuth: false,
     ptyHost: false,
     sleepAfterMinutes: DEFAULT_SLEEP_AFTER_MINUTES,
     providerId: 'claude',
@@ -155,10 +153,8 @@ export function parseArgs(argv: string[]): CliArgs {
       }
       args.allowedHosts.push(raw as string);
       i++;
-    } else if (argv[i] === '--rotate-token') {
-      args.rotateToken = true;
-    } else if (argv[i] === '--remove-password') {
-      args.removePassword = true;
+    } else if (argv[i] === '--reset-auth') {
+      args.resetAuth = true;
     } else if (argv[i] === '--no-terminal') {
       args.terminal = false;
     } else if (argv[i] === '--pty-host') {
@@ -201,13 +197,11 @@ export function parseArgs(argv: string[]): CliArgs {
 Options:
   --port, -p <number>   Port to listen on (default: OS-assigned ephemeral port)
   --host <string>       Host to bind to (default: 127.0.0.1)
-  --allowed-host <name> Also accept the tokened URL at this host name, e.g. a
-                        reverse proxy's (Tailscale Serve). Repeatable. Without
-                        it, only localhost and a specific --host are privileged
-  --rotate-token        Replace the server token. Every URL that carried the
-                        old one (bookmarks, other devices) stops working
-  --remove-password     Remove the office's password (set in Settings), then exit.
-                        A running server notices at once
+  --allowed-host <name> Also accept logins at this host name, e.g. a reverse
+                        proxy's (Tailscale Serve). Repeatable. Without it, only
+                        localhost and a specific --host are accepted
+  --reset-auth          Forget the office's password and print a new setup
+                        code, then exit. A running server notices at once
   --no-terminal         Disable the embedded terminal (watch agents only; no
                         launching or attaching from the browser)
   --pty-host            Development only: run agents' terminals in a separate
@@ -232,9 +226,15 @@ Options:
   return args;
 }
 
+function printSetupCode(): void {
+  console.log(
+    `  Setup code: ${createSetupCode()}\n  Type it in the office to choose its password (valid ${SETUP_CODE_TTL_MS / 60_000} minutes, once; --reset-auth makes a new one).\n`,
+  );
+}
+
 // ── Hooks consent ─────────────────────────────────────────────
 // First-run consent is asked IN THE APP, not here: the server sends a
-// hooksConsentRequest to privileged (tokened) connections during the
+// hooksConsentRequest to logged-in connections during the
 // webviewReady handshake (clientMessageHandler.ts), and the browser renders
 // the dialog — the same UX the VS Code webview shows. The CLI itself never
 // prompts; a headless run just starts without hooks until consent is granted
@@ -351,12 +351,10 @@ async function main(): Promise<void> {
     console.error(`[Pixel Agents] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
-  if (args.removePassword) {
-    console.log(
-      removePasswordFile()
-        ? '[Pixel Agents] Password removed.'
-        : '[Pixel Agents] No password was set.',
-    );
+  if (args.resetAuth) {
+    resetAuth();
+    console.log('[Pixel Agents] Password removed.');
+    printSetupCode();
     return;
   }
   // Before anything reads the data: every reader asks dataDir(), which reads this.
@@ -566,14 +564,8 @@ async function main(): Promise<void> {
       mcp,
       packageRoot,
       allowedHosts: args.allowedHosts,
-      rotateToken: args.rotateToken,
     });
     currentConfig = { port: config.port, token: config.token };
-    if (args.rotateToken) {
-      console.log(
-        '[Pixel Agents] Server token rotated: URLs carrying the old token no longer grant access. Open the new URL below on each device.',
-      );
-    }
 
     reportTerminalStatus(ptyManager, args.host, args.terminal);
 
@@ -603,7 +595,7 @@ async function main(): Promise<void> {
         // forwarded prompt text and were consumed by nothing). Asking would buy
         // this user no protection they do not already have, so they are not
         // asked. A fresh install still is, in full — in the browser UI, when a
-        // tokened client connects (clientMessageHandler's webviewReady).
+        // logged-in client connects (clientMessageHandler's webviewReady).
         grantHooksConsent(activeProvider.id);
         consent = true;
       }
@@ -640,17 +632,11 @@ async function main(): Promise<void> {
     }
 
     // The URL the operator opens has to be REACHABLE (a wildcard bind address
-    // is a bind target, not an address you can browse to — `--host 0.0.0.0`
-    // used to print a dead `http://0.0.0.0:PORT`) and has to carry the token,
-    // which is what makes the session it loads privileged enough to approve a
-    // hook install (see standaloneTokenValid in httpServer.ts). Under `--host
-    // 0.0.0.0` the office stays readable from the LAN at this machine's own
-    // address; only the consent-bearing toggle needs the token.
+    // is a bind target, not an address you can browse to).
     const displayHost =
       args.host === '0.0.0.0' || args.host === '::' || args.host === '' ? '127.0.0.1' : args.host;
-    console.log(
-      `\n  Pixel Agents server running at http://${displayHost}:${config.port}/?token=${config.token}\n`,
-    );
+    console.log(`\n  Pixel Agents server running at http://${displayHost}:${config.port}/\n`);
+    if (!passwordIsSet()) printSetupCode();
 
     // ── Graceful shutdown ──
     // The agent sessions quitting would stop: the ones in this server's terminals (with the

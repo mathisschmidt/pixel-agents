@@ -34,7 +34,6 @@ export type ServerMessage =
   | FloorTilesLoaded
   | WallTilesLoaded
   | CarpetTilesLoaded
-  | OfficeAccess
   | PasswordStatus
   | SettingsLoaded
   | BypassPermissionsUpdated
@@ -396,14 +395,8 @@ export interface CarpetTilesLoaded {
   sets: string[][][][];
 }
 
-export interface OfficeAccess {
-  type: 'officeAccess';
-  readOnly: boolean;
-}
-
 export interface PasswordStatus {
   type: 'passwordStatus';
-  enabled: boolean;
   error?: string;
 }
 
@@ -813,6 +806,7 @@ export interface SaveCharacterProfiles {
 export interface SetPassword {
   type: 'setPassword';
   password: string;
+  currentPassword: string;
 }
 
 export interface SetSoundEnabled {

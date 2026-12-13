@@ -4,6 +4,7 @@ import {
   TRANSPORT_STATE_DISCONNECTED,
   TRANSPORT_STATE_RECONNECTING,
   WS_CLOSE_LOCKED,
+  WS_CLOSE_SETUP,
 } from '../../../core/src/constants.js';
 import type { ClientMessage, ServerMessage } from '../../../core/src/messages.js';
 import { setLocked } from './passwordStore.js';
@@ -81,10 +82,10 @@ export class WebSocketTransport implements MessageTransport {
     };
 
     this.ws.onclose = (event?: CloseEvent) => {
-      // A password is required: retrying cannot help, the password screen takes over.
-      if (event?.code === WS_CLOSE_LOCKED) {
+      // Not logged in: retrying cannot help, the login or setup screen takes over.
+      if (event?.code === WS_CLOSE_LOCKED || event?.code === WS_CLOSE_SETUP) {
         this.dispose();
-        setLocked();
+        setLocked(event.code === WS_CLOSE_SETUP ? 'setup' : 'login');
         return;
       }
       if (!this.disposed) {

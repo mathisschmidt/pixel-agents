@@ -28,8 +28,8 @@ export const TASK_DESCRIPTION_DISPLAY_MAX_LENGTH = 40;
 // are AsyncAPI ServerMessages. See docs/design/standalone-terminal.md.
 
 /** Path prefix for the per-agent terminal WebSocket: `/terminal/:agentId`. The
- *  handshake carries the server token as `?token=`, exactly like `/ws` (see
- *  server/src/wsAuth.ts); the frame shapes are in terminalFrames.ts. */
+ *  handshake carries the session cookie, exactly like `/ws` (see
+ *  server/src/httpServer.ts); the frame shapes are in terminalFrames.ts. */
 export const TERMINAL_WS_PREFIX = '/terminal';
 
 // ── Password protection (standalone) ─────────────────────────
@@ -38,6 +38,10 @@ export const TERMINAL_WS_PREFIX = '/terminal';
 export const LOGIN_PATH = '/api/login';
 /** Socket close code: a password is set and this client has not given it. */
 export const WS_CLOSE_LOCKED = 4005;
+/** Choosing the first password with the setup code the CLI printed (standalone). */
+export const SETUP_PATH = '/api/setup';
+/** No password yet: nothing is served until one is chosen. */
+export const WS_CLOSE_SETUP = 4006;
 
 // ── Transport ────────────────────────────────────────────────
 // Connection-state names for the MessageTransport state machine.

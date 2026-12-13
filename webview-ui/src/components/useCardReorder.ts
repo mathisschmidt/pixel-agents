@@ -12,7 +12,7 @@ interface CardReorderOptions {
   /** The cards, in the shared order. */
   ids: number[];
   axis: CardAxis;
-  /** False in a read-only office: the server would refuse the save. */
+  /** False where the order is not saved. */
   enabled: boolean;
   /** A finished drag's order. */
   onCommit: (order: number[]) => void;

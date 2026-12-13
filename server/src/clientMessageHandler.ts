@@ -14,7 +14,6 @@ import {
 import {
   characterProfilesLoadedMessage,
   handleCharacterProfilesClientMessage,
-  refusedSaveAnswer,
 } from './characterProfilesPersistence.js';
 import {
   getHooksConsent,
@@ -23,7 +22,7 @@ import {
   setHooksEnabled,
   writeConfig,
 } from './configPersistence.js';
-import { MAX_CHARACTER_REPEAT, TERMINAL_REQUIRES_TOKEN_REASON } from './constants.js';
+import { MAX_CHARACTER_REPEAT } from './constants.js';
 import {
   conversationLimitsFrom,
   conversationQueryFrom,
@@ -44,7 +43,6 @@ import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { handleMcpClientMessage, type McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
 import { getPaletteCount } from './paletteAssigner.js';
-import type { PasswordGate } from './passwordGate.js';
 import type { ConsentEffects } from './providers/hook/consentExecutor.js';
 import { applyConsentChoice } from './providers/hook/consentExecutor.js';
 import { hooksConsentRequest } from './providers/hook/consentGate.js';
@@ -98,15 +96,6 @@ export interface ClientMessageContext {
   onSetHooksEnabled?: SetHooksEnabledSideEffect;
   /** Reload assets after an external-asset-directory change. Needs the dist root, known only to cli.ts. */
   onReloadAssets?: ReloadAssetsSideEffect;
-  /**
-   * Whether this client may change ANYTHING. An unprivileged client is
-   * read-only: it may load and watch the office (`webviewReady`) and every
-   * other message is refused at the top of handleClientMessage. Decided
-   * per-connection by the transport (wsAuth.standaloneHandshakeVerdict, or the
-   * embedded Bearer token); defaults to false so a caller that forgets to pass
-   * it gets the safe answer.
-   */
-  privileged?: boolean;
   /** The package root holding dist/hooks/, from which the Usage Bars toggle
    *  installs the status line bridge. Absent = this host cannot install it. */
   packageRoot?: string;
@@ -117,8 +106,8 @@ export interface ClientMessageContext {
   monitor?: AgentMonitor;
   /** The MCP servers (standalone): the CLI's global ones and the office's. */
   mcp?: McpLibrary;
-  /** Given to token holders only: a logged-in visitor cannot touch the password. */
-  passwords?: PasswordGate;
+  /** Standalone only. Resolves to why not, or null once the password changed. */
+  changePassword?: (current: string, next: string) => Promise<string | null>;
 }
 
 // ── Setting key constants (mirror adapters/vscode/constants.ts) ──
@@ -192,19 +181,13 @@ export function handleClientMessage(
   const { store, runtime } = ctx;
   const adapter = store.getAdapter();
 
-  // Tokenless is read-only. Refused HERE, once, rather than per message, so a
-  // message type added later is privileged by default instead of open until
-  // someone remembers to gate it.
-  if (!ctx.privileged && msg.type !== 'webviewReady') {
-    refuseReadOnly(msg, send, ctx);
-    return;
-  }
-
+  // Whoever reaches this function is logged in: the transport refuses the rest.
   if (msg.type === 'setPassword') {
-    const { passwords } = ctx;
-    if (!passwords || typeof msg.password !== 'string') return;
-    void passwords.set(msg.password).then((error) => {
-      if (error) send({ type: 'passwordStatus', enabled: passwords.enabled(), error });
+    const { password, currentPassword } = msg;
+    if (!ctx.changePassword) return;
+    if (typeof password !== 'string' || typeof currentPassword !== 'string') return;
+    void ctx.changePassword(currentPassword, password).then((error) => {
+      if (error) send({ type: 'passwordStatus', error });
     });
     return;
   }
@@ -217,8 +200,7 @@ export function handleClientMessage(
 
     case 'launchAgent': {
       // Standalone can launch: the agent runs in a server-side PTY streamed to
-      // the browser drawer (a shell running as the operator -- privileged, like
-      // every message past the read-only gate above).
+      // the browser drawer (a shell running as the operator).
       if (!runtime || !ctx.ptyManager) break;
       // Permission posture is a persisted per-host setting, never a per-launch
       // field: the client sends only where to launch. Every launch comes from a
@@ -724,10 +706,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   const { store, runtime, cache } = ctx;
   const adapter = store.getAdapter();
 
-  // 0. Access, first: a read-only office hides every control that would send
-  // a change (all refused by refuseReadOnly), so it must know before it draws
-  // them.
-  send({ type: 'officeAccess', readOnly: ctx.privileged !== true });
+  // 0. A standalone office offers to change its password.
+  if (ctx.changePassword) send({ type: 'passwordStatus' });
 
   // 1. Provider capabilities (must arrive before any agent messages)
   send({
@@ -740,18 +720,11 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // and the drawer), so it must land before the client can act on agents.
   // Absent ptyManager = VS Code embedded mode, which owns its own terminals and
   // must not be told the standalone terminal is unavailable.
-  // Availability is per CONNECTION, not per server: an untokened client is told
-  // the terminal is unavailable (with the reason) because launchAgent and the
-  // terminal socket would refuse it anyway -- better a disabled button that
-  // says why than one that silently does nothing.
   if (ctx.ptyManager) {
-    const privileged = ctx.privileged === true;
     send({
       type: 'terminalAvailability',
-      available: privileged && ctx.ptyManager.isAvailable(),
-      reason:
-        ctx.ptyManager.unavailableReason() ??
-        (privileged ? undefined : TERMINAL_REQUIRES_TOKEN_REASON),
+      available: ctx.ptyManager.isAvailable(),
+      reason: ctx.ptyManager.unavailableReason() ?? undefined,
     });
   }
 
@@ -763,13 +736,11 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   send({ ...quickTasksLoadedMessage() });
   send({ ...rewardsLoadedMessage() });
   send({ ...skillsLoadedMessage() });
-  // The MCP servers (their configs may hold secrets: privileged offices only).
-  if (ctx.privileged === true && ctx.mcp) send({ ...ctx.mcp.message() });
+  // The MCP servers.
+  if (ctx.mcp) send({ ...ctx.mcp.message() });
   // Characters the move to one Directory per character made global: a warning to check them.
-  if (ctx.privileged === true) {
-    const madeGlobal = charactersMadeGlobalMessage();
-    if (madeGlobal.characterIds.length > 0) send({ ...madeGlobal });
-  }
+  const madeGlobal = charactersMadeGlobalMessage();
+  if (madeGlobal.characterIds.length > 0) send({ ...madeGlobal });
   if (cache) {
     send({ type: 'characterSpritesLoaded', characters: cache.characters.characters });
     if (cache.pets) {
@@ -837,7 +808,6 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
             installed,
             hooksEnabled: getHooksEnabled(provider.id),
             consentAnswered: getHooksConsent(provider.id) !== 'unanswered',
-            privileged: ctx.privileged === true,
           },
           provider,
         );
@@ -845,10 +815,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
       });
   }
 
-  // 4a-ter. Usage bars: the operator's account usage, privileged clients only.
-  if (ctx.privileged) {
-    for (const message of usageSnapshotMessages()) send({ ...message });
-  }
+  // 4a-ter. Usage bars: the operator's account usage.
+  for (const message of usageSnapshotMessages()) send({ ...message });
 
   // 4b. Directory→Area mappings (must arrive before existingAgents so the
   // webview seat-preference logic has the dict when characters are created).
@@ -921,9 +889,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // 9. Re-announce live terminals AFTER existingAgents, so a browser that
   // reloaded (or a second tab) rebuilds its drawer tabs. The PTY outlives the
   // socket, so these sessions are still attachable and their scrollback replays
-  // on connect. Privileged connections only: an untokened client was told the
-  // terminal is unavailable and could not attach anyway.
-  if (ctx.ptyManager && ctx.privileged) {
+  // on connect.
+  if (ctx.ptyManager) {
     for (const id of agentIds) {
       if (ctx.ptyManager.has(id)) {
         send({ type: 'terminalSessionOpened', agentId: id });
@@ -932,11 +899,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   }
 }
 
-/**
- * The settingsLoaded snapshot: sent on connect, and re-sent to a read-only
- * client whose setting change was refused (refuseReadOnly), so its optimistic
- * toggle snaps back to the truth.
- */
+/** The settingsLoaded snapshot sent on connect. */
 function settingsSnapshot(adapter: StateAdapter | undefined) {
   return {
     type: 'settingsLoaded',
@@ -956,65 +919,4 @@ function settingsSnapshot(adapter: StateAdapter | undefined) {
     bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
     showHostDirectories: adapter?.getSetting(KEY_SHOW_HOST_DIRECTORIES, false) ?? false,
   } as const;
-}
-
-/** Message types already reported as refused, so a read-only client that keeps
- *  sending (seat saves, layout saves) logs once per type, not per message. */
-const reportedRefusals = new Set<string>();
-
-/**
- * Drop a message from a read-only (unprivileged) client. Where the UI changes
- * optimistically before the server answers, the refused client is re-sent the
- * real state so the control snaps back instead of showing a change that was
- * never made -- the same "answer with the truth" rule as a failed hooks install.
- */
-function refuseReadOnly(
-  msg: Record<string, unknown>,
-  send: WsSend,
-  ctx: ClientMessageContext,
-): void {
-  const type = String(msg.type);
-  if (!reportedRefusals.has(type)) {
-    reportedRefusals.add(type);
-    console.warn(
-      `[Pixel Agents] Ignoring ${type} from a read-only client. Changes need the tokened URL the CLI printed (at localhost or an --allowed-host name).`,
-    );
-  }
-  switch (msg.type) {
-    case 'setHooksEnabled': {
-      const provider = hookProviderById(msg.providerId);
-      if (!provider) return;
-      void provider
-        .areHooksInstalled()
-        .then((installed) => send({ type: 'hooksStatus', providerId: provider.id, installed }));
-      return;
-    }
-    case 'setSoundEnabled':
-    case 'setAlwaysShowLabels':
-    case 'setGhostHeadlessAgents':
-    case 'setWatchAllSessions':
-    case 'setShowAreas':
-    case 'setBypassPermissions':
-    case 'setShowHostDirectories':
-      send(settingsSnapshot(ctx.store.getAdapter()));
-      return;
-    case 'addExternalAssetDirectory':
-    case 'removeExternalAssetDirectory':
-      send({
-        type: 'externalAssetDirectoriesUpdated',
-        dirs: readConfig().externalAssetDirectories,
-      });
-      return;
-    case 'saveCardOrder':
-      // The bar showed the reorder already: put it back.
-      send(cardOrderMessage(ctx.store.getAdapter()));
-      return;
-    case 'saveAreaMappings':
-      send({ type: 'areaMappingsLoaded', mappings: readConfig().standalone.areaMappings ?? {} });
-      return;
-    case 'saveCharacterProfiles':
-      // Answered like any refused save, so the editor drops the edit instead of keeping it.
-      send(refusedSaveAnswer(msg));
-      return;
-  }
 }

@@ -5,37 +5,26 @@
  * process. It is arbitrary code execution and is the most sensitive surface in
  * this codebase.
  *
- * The route requires privilege. WebSocket connections are exempt from
- * CORS, so any page the user visits can open ws://127.0.0.1:<port>/terminal/1
- * -- the same-origin policy stops the browser from READING a cross-origin HTTP
- * response, but never stops the socket from connecting; scanning localhost
- * ports from a web page is a known, practical attack. Privilege is decided by
- * the SAME predicate as the /ws control socket (wsAuth.standaloneHandshakeVerdict:
- * the `?token=` the CLI printed, under an allowed Host), so there is exactly one
- * privilege gate to audit; the request logger redacts the token. A same-origin
- * check sits on top. See docs/design/standalone-terminal.md ("Security model").
+ * The route requires a session: WebSocket connections are exempt from CORS, so
+ * any page the user visits can open ws://127.0.0.1:<port>/terminal/1. The same
+ * gate as /ws applies: same origin, allowed Host, session cookie. See
+ * docs/design/standalone-terminal.md ("Security model").
  */
 
 import type { FastifyInstance } from 'fastify';
 
 import { TERMINAL_WS_PREFIX, WS_CLOSE_LOCKED } from '../../../core/src/constants.js';
 import { encodeTerminalFrame, parseClientFrame } from '../../../core/src/terminalFrames.js';
-import {
-  WS_CLOSE_FORBIDDEN_ORIGIN,
-  WS_CLOSE_NO_SESSION,
-  WS_CLOSE_RECONNECT,
-  WS_CLOSE_UNAUTHORIZED,
-} from '../constants.js';
+import { WS_CLOSE_FORBIDDEN_ORIGIN, WS_CLOSE_NO_SESSION } from '../constants.js';
 import type { PasswordGate } from '../passwordGate.js';
-import { isAllowedWebSocketOrigin, standaloneHandshakeVerdict } from '../wsAuth.js';
+import { hostAllowed, isAllowedWebSocketOrigin } from '../wsAuth.js';
 import type { TerminalSessions } from './terminalSessions.js';
 
 export interface TerminalRoutesOptions {
-  token: string;
-  /** Host names a privileged handshake may arrive under (wsAuth.privilegedHostnames). */
+  /** Host names a browser may arrive under (wsAuth.privilegedHostnames). */
   allowedHostnames: ReadonlySet<string>;
   ptyManager?: TerminalSessions;
-  /** A logged-in session attaches like a token holder. */
+  /** Absent = nobody can attach. */
   passwords?: PasswordGate;
 }
 
@@ -69,29 +58,17 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
     },
     (socket: TerminalSocket, request) => {
       // ── Auth (before anything else touches a process) ──
-      const verdict = standaloneHandshakeVerdict(
-        request.url,
-        request.headers.host,
-        options.token,
-        options.allowedHostnames,
-      );
-      const { passwords } = options;
-      const admin = verdict === 'privileged';
-      const passwordVersion = passwords?.version() ?? '';
-      const loggedIn = !admin && passwords?.hasSession(request.headers.cookie) === true;
-      if (!admin && !loggedIn && passwordVersion) {
-        socket.close(WS_CLOSE_LOCKED, 'password required');
-        return;
-      }
-      if (verdict === 'bad-token' && !loggedIn) {
-        socket.close(WS_CLOSE_UNAUTHORIZED, 'unauthorized');
-        return;
-      }
-      if (
-        (verdict === 'untrusted-host' && !loggedIn) ||
-        !isAllowedWebSocketOrigin(request.headers.origin, request.headers.host)
-      ) {
+      if (!isAllowedWebSocketOrigin(request.headers.origin, request.headers.host)) {
         socket.close(WS_CLOSE_FORBIDDEN_ORIGIN, 'forbidden origin');
+        return;
+      }
+      const { passwords } = options;
+      const passwordVersion = passwords?.version() ?? '';
+      if (
+        !hostAllowed(request.headers.host, options.allowedHostnames) ||
+        !passwords?.hasSession(request.headers.cookie)
+      ) {
+        socket.close(WS_CLOSE_LOCKED, 'password required');
         return;
       }
 
@@ -151,15 +128,13 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
         preReplay.length = 0;
       });
 
-      const offPassword = passwords?.onChange(() => {
-        if (admin) return;
-        if (passwords.enabled()) socket.close(WS_CLOSE_LOCKED, 'password required');
-        else socket.close(WS_CLOSE_RECONNECT, 'password removed');
+      const offPassword = passwords.onChange(() => {
+        socket.close(WS_CLOSE_LOCKED, 'password required');
       });
 
       socket.on('message', (raw: Buffer | string) => {
         if (socket.readyState !== WS_OPEN) return;
-        if (passwords && !admin && passwords.version() !== passwordVersion) return;
+        if (passwords.version() !== passwordVersion) return;
         const frame = parseClientFrame(raw.toString());
         if (!frame) return; // Malformed/unknown frames are ignored, never thrown on.
         if (frame.type === 'input') {
@@ -175,7 +150,7 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
         // ends it.
         offData();
         offExit();
-        offPassword?.();
+        offPassword();
       });
     },
   );

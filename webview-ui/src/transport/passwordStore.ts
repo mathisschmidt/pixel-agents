@@ -1,14 +1,14 @@
 import { useSyncExternalStore } from 'react';
 
-/** Password protection as this page knows it (standalone). */
+/** The password as this page knows it (standalone). */
 export interface PasswordState {
-  /** The server wants a password from this browser. */
-  locked: boolean;
-  /** Told to token holders only; null hides the setting. */
-  status: { enabled: boolean; error?: string } | null;
+  /** What the server wants from this browser before it shows anything. */
+  locked: 'login' | 'setup' | null;
+  /** Sent by a standalone server; null (VS Code) hides the setting. */
+  status: { error?: string } | null;
 }
 
-let state: PasswordState = { locked: false, status: null };
+let state: PasswordState = { locked: null, status: null };
 const listeners = new Set<() => void>();
 
 function update(patch: Partial<PasswordState>): void {
@@ -16,7 +16,7 @@ function update(patch: Partial<PasswordState>): void {
   for (const listener of listeners) listener();
 }
 
-export const setLocked = (): void => update({ locked: true });
+export const setLocked = (locked: 'login' | 'setup'): void => update({ locked });
 
 export const setPasswordStatus = (status: NonNullable<PasswordState['status']>): void =>
   update({ status });

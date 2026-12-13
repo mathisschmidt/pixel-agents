@@ -295,29 +295,6 @@ describe('PixelAgentsServer', () => {
     different.stop();
   });
 
-  // 15c. Token rotation
-  it('rotateToken replaces the persisted standalone token', async () => {
-    const tokenFile = path.join(serverJsonDir, 'standalone-token');
-    const first = await server.start({ embedded: false });
-    server.stop();
-    const rotated = await server.start({ embedded: false, rotateToken: true });
-    expect(rotated.token).not.toBe(first.token);
-    expect(fs.readFileSync(tokenFile, 'utf-8').trim()).toBe(rotated.token);
-    expect(fs.statSync(tokenFile).mode & 0o777).toBe(0o600);
-  });
-
-  it('rotateToken refuses while a standalone server is running', async () => {
-    const running = await server.start({ embedded: false });
-    const server2 = new PixelAgentsServer();
-    await expect(server2.start({ embedded: false, rotateToken: true })).rejects.toThrow(
-      /already running/,
-    );
-    // The running server's token is untouched on disk.
-    expect(fs.readFileSync(path.join(serverJsonDir, 'standalone-token'), 'utf-8').trim()).toBe(
-      running.token,
-    );
-  });
-
   // 16. Dead-pid registry entries are pruned on start, never reused
   it('prunes dead-pid registry entries on start instead of reusing them', async () => {
     fs.mkdirSync(registryDir, { recursive: true });

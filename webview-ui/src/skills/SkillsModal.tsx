@@ -32,12 +32,7 @@ const FIELD = 'text-sm py-2 px-4 bg-bg border-2 border-border rounded-none text-
 
 type Tab = 'characters' | 'library';
 
-interface SkillsModalProps {
-  /** A read-only office shows the library but changes nothing. */
-  readOnly: boolean;
-}
-
-export function SkillsModal({ readOnly }: SkillsModalProps) {
+export function SkillsModal() {
   const panel = useSkillsPanel();
   const [tab, setTab] = useState<Tab>('characters');
   useEffect(() => {
@@ -81,12 +76,11 @@ export function SkillsModal({ readOnly }: SkillsModalProps) {
         </div>
         {tab === 'characters' ? (
           <ByCharacter
-            readOnly={readOnly}
             initialCharacterId={panel.characterId}
             onOpenLibrary={() => setTab('library')}
           />
         ) : (
-          <Library readOnly={readOnly} />
+          <Library />
         )}
       </div>
     </Modal>
@@ -110,11 +104,9 @@ function toggleSkill(current: readonly string[], skill: string, characterId: str
 }
 
 function ByCharacter({
-  readOnly,
   initialCharacterId,
   onOpenLibrary,
 }: {
-  readOnly: boolean;
   initialCharacterId?: string;
   onOpenLibrary: () => void;
 }) {
@@ -179,7 +171,6 @@ function ByCharacter({
                   type="checkbox"
                   className="mt-2"
                   checked={theirs.includes(skill.id)}
-                  disabled={readOnly}
                   onChange={() => toggleSkill(theirs, skill.id, current.id)}
                 />
                 <span className="flex flex-col">
@@ -215,7 +206,7 @@ const draftOf = (skill: Skill): Draft => ({
   instructions: skill.instructions,
 });
 
-function Library({ readOnly }: { readOnly: boolean }) {
+function Library() {
   const { skills, characterSkills } = useSkillLibrary();
   const characters = useCharacters();
   const [draft, setDraft] = useState<Draft>(() => (skills[0] ? draftOf(skills[0]) : EMPTY));
@@ -266,11 +257,9 @@ function Library({ readOnly }: { readOnly: boolean }) {
   return (
     <div className="grid gap-8 [grid-template-columns:minmax(180px,260px)_1fr] max-[640px]:grid-cols-1">
       <nav aria-label="Library" className="flex flex-col gap-2">
-        {!readOnly && (
-          <Button size="sm" icon="plus" onClick={() => setDraft(EMPTY)}>
-            New skill
-          </Button>
-        )}
+        <Button size="sm" icon="plus" onClick={() => setDraft(EMPTY)}>
+          New skill
+        </Button>
         {skills.length === 0 && (
           <span className="text-xs text-text-muted py-4">The library is empty.</span>
         )}
@@ -304,7 +293,6 @@ function Library({ readOnly }: { readOnly: boolean }) {
           <input
             type="text"
             value={draft.name}
-            disabled={readOnly}
             maxLength={MAX_SKILL_NAME_LENGTH}
             placeholder="Grassland: deploy and test"
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -316,7 +304,6 @@ function Library({ readOnly }: { readOnly: boolean }) {
           When to use it
           <textarea
             value={draft.description}
-            disabled={readOnly}
             rows={2}
             maxLength={MAX_SKILL_DESCRIPTION_LENGTH}
             placeholder="Deploying or testing the Grassland project: the steps, in order."
@@ -328,7 +315,6 @@ function Library({ readOnly }: { readOnly: boolean }) {
           Instructions
           <textarea
             value={draft.instructions}
-            disabled={readOnly}
             rows={10}
             maxLength={MAX_SKILL_INSTRUCTIONS_LENGTH}
             placeholder={
@@ -353,7 +339,6 @@ function Library({ readOnly }: { readOnly: boolean }) {
                     type="button"
                     aria-pressed={has}
                     aria-label={`${name} has ${saved.name}`}
-                    disabled={readOnly}
                     onClick={() => toggleSkill(theirs, saved.id, c.id)}
                     className={`flex flex-col items-center gap-1 p-3 border-2 cursor-pointer ${
                       has ? 'border-accent bg-active-bg' : 'border-border bg-bg-dark opacity-60'
@@ -368,33 +353,31 @@ function Library({ readOnly }: { readOnly: boolean }) {
           </fieldset>
         )}
 
-        {!readOnly && (
-          <div className="flex flex-wrap items-center gap-6">
-            <Button
-              type="submit"
-              variant="accent"
-              size="md"
-              icon="save"
-              disabled={problem !== null || !dirty}
-            >
-              {saved ? 'Save' : 'Add to the library'}
-            </Button>
-            {saved && (
-              <ArmedButton
-                className="text-sm py-2 px-8 border-2 border-border bg-btn-bg cursor-pointer"
-                label="Delete"
-                confirmLabel="Press again to delete"
-                onConfirm={() => {
-                  transport.send({ type: 'removeSkill', id: saved.id });
-                  setDraft(EMPTY);
-                }}
-              />
-            )}
-            {problem && draft.name.trim() !== '' && (
-              <span className="text-xs text-text-muted">{problem}</span>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-6">
+          <Button
+            type="submit"
+            variant="accent"
+            size="md"
+            icon="save"
+            disabled={problem !== null || !dirty}
+          >
+            {saved ? 'Save' : 'Add to the library'}
+          </Button>
+          {saved && (
+            <ArmedButton
+              className="text-sm py-2 px-8 border-2 border-border bg-btn-bg cursor-pointer"
+              label="Delete"
+              confirmLabel="Press again to delete"
+              onConfirm={() => {
+                transport.send({ type: 'removeSkill', id: saved.id });
+                setDraft(EMPTY);
+              }}
+            />
+          )}
+          {problem && draft.name.trim() !== '' && (
+            <span className="text-xs text-text-muted">{problem}</span>
+          )}
+        </div>
       </form>
     </div>
   );

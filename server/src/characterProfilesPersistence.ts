@@ -83,7 +83,7 @@ export function writeCharacterProfiles(value: CharacterProfile[]): boolean {
 /**
  * The list as the protocol message, built only here so every path sends the same shape: the
  * list on disk, without a saveId for the initial load or an external change, with one to
- * answer a save that was refused (here, or by a host's read-only gate); or a saved list,
+ * answer a save that was refused; or a saved list,
  * answering its save. The items always go with it.
  */
 export function characterProfilesLoadedMessage(
@@ -109,7 +109,7 @@ function saveIdOf(msg: { saveId?: unknown }): string | undefined {
   return typeof msg.saveId === 'string' ? msg.saveId : undefined;
 }
 
-/** The answer to a refused `saveCharacterProfiles` (here, or by a host's read-only gate):
+/** The answer to a refused `saveCharacterProfiles`:
  *  the list still on disk, carrying the save's id. */
 export function refusedSaveAnswer(msg: { saveId?: unknown }): ProfilesMessage {
   return characterProfilesLoadedMessage(saveIdOf(msg));

@@ -35,10 +35,9 @@ interface MobileShellProps {
   onAddDirectory: () => void;
   onEditDirectory: (directory: Directory) => void;
   onCloseAgent: (agentId: number) => void;
-  /** Persist a dragged card order; absent in a read-only office. */
+  /** Persist a dragged card order. */
   onReorder?: (order: number[]) => void;
-  /** Opens the Characters view; absent in a read-only office, which hides the
-   *  roster arrow beside the + card. */
+  /** Opens the Characters view (the roster arrow beside the + card). */
   onOpenCharacters?: () => void;
   /** The software keyboard is up (useKeyboardViewport). */
   keyboardOpen: boolean;

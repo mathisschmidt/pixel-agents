@@ -163,7 +163,6 @@ function App() {
     setBypassPermissions,
     showHostDirectories,
     setShowHostDirectories,
-    officeReadOnly,
     terminalAvailable,
     terminalUnavailableReason,
     terminalAgentIds,
@@ -180,7 +179,7 @@ function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   // The Layout editor's panel, kept on screen while it rolls shut.
   const editorPanel = usePresence(editor.isEditMode);
-  const sidebar = useConversationSidebar(terminalAvailable, officeReadOnly);
+  const sidebar = useConversationSidebar(terminalAvailable);
   const { hasSidebar } = sidebar;
   // The phone menu (recent conversations + Settings).
   const menu = useMobileMenu();
@@ -885,15 +884,7 @@ function App() {
         </Tooltip>
       )}
 
-      {officeReadOnly && (
-        <div className="absolute mobile-safe-top left-1/2 -translate-x-1/2 z-10 text-sm text-text-muted pointer-events-none select-none whitespace-nowrap">
-          View only
-        </div>
-      )}
-
-      {/* A read-only office gets no toolbar: launching, layout editing and every
-          setting would be refused by the server anyway. */}
-      {!isMobile && !officeReadOnly && (
+      {!isMobile && (
         <BottomToolbar
           isEditMode={editor.isEditMode}
           onToggleEditMode={editor.handleToggleEditMode}
@@ -917,9 +908,7 @@ function App() {
             conversations and Settings (the layout editor stays desktop-only —
             its tools are drag/hover-driven). The roster opens from the arrow
             on the + card (MobileAgentBar). */}
-      {isMobile && !isDebugMode && !officeReadOnly && (
-        <MobileMenuButton active={menu.open} onClick={menu.show} />
-      )}
+      {isMobile && !isDebugMode && <MobileMenuButton active={menu.open} onClick={menu.show} />}
 
       {/* The office radio: bottom-right, centred on a phone (the version label sits above it). */}
       {!isDebugMode && <MusicPlayer mobile={isMobile} />}
@@ -927,7 +916,6 @@ function App() {
       <VersionIndicator
         currentVersion={extensionVersion}
         lastSeenVersion={lastSeenVersion}
-        hideUpdateNotice={officeReadOnly}
         onDismiss={handleWhatsNewDismiss}
         onOpenChangelog={handleOpenChangelog}
       />
@@ -984,10 +972,10 @@ function App() {
             onAddDirectory={directoryEditor.add}
             onEditDirectory={directoryEditor.edit}
             onCloseAgent={handleCloseAgent}
-            onReorder={officeReadOnly ? undefined : saveCardOrder}
-            onOpenCharacters={officeReadOnly ? undefined : openCharacters}
+            onReorder={saveCardOrder}
+            onOpenCharacters={openCharacters}
             keyboardOpen={keyboard.keyboardOpen}
-            menuSwipe={officeReadOnly ? undefined : menu.swipe}
+            menuSwipe={menu.swipe}
           />
         ) : (
           <>
@@ -1020,7 +1008,7 @@ function App() {
                 statusFor={terminalDrawer.statusFor}
                 onSelect={handleCardSelect}
                 onClose={handleCloseAgent}
-                onReorder={officeReadOnly ? undefined : saveCardOrder}
+                onReorder={saveCardOrder}
                 trailing={
                   terminalAvailable && terminalAgentIds.length > 0 ? (
                     <TerminalHideRibbon
@@ -1033,7 +1021,7 @@ function App() {
             )}
 
             {/* Standalone with a terminal: terminalAvailable is only ever true when
-              the server reports a working PTY to a tokened session, which VS
+              the server reports a working PTY to a standalone session, which VS
               Code's surface never does. In flow as a flex sibling so the office
               region reflows beside it instead of being overlaid. */}
             {terminalAvailable && (
@@ -1104,7 +1092,7 @@ function App() {
           currentVersion={extensionVersion}
         />
 
-        {isMobile && !officeReadOnly && (
+        {isMobile && (
           <MobileMenu
             open={menu.open}
             onOpen={menu.show}
@@ -1146,7 +1134,7 @@ function App() {
           roomy={isMobile}
         />
 
-        {isCharactersOpen && !officeReadOnly && (
+        {isCharactersOpen && (
           <CharactersView phone={isMobile} initialTab={charactersTab} onClose={closeCharacters} />
         )}
 
@@ -1160,21 +1148,16 @@ function App() {
         <CharactersMadeGlobalNotice onCheck={checkCharacter} />
         <LaunchRefusedToast />
 
-        <SkillsModal readOnly={officeReadOnly} />
-        <McpModal readOnly={officeReadOnly} />
+        <SkillsModal />
+        <McpModal />
 
-        <MonitorModal
-          isOpen={isMonitorOpen}
-          onClose={() => setIsMonitorOpen(false)}
-          readOnly={officeReadOnly}
-        />
+        <MonitorModal isOpen={isMonitorOpen} onClose={() => setIsMonitorOpen(false)} />
 
         <TaskBoardModal
           isOpen={isTaskBoardOpen}
           room={taskBoardRoom}
           onClose={() => setIsTaskBoardOpen(false)}
-          readOnly={officeReadOnly}
-          canLaunchWriter={terminalAvailable && !officeReadOnly}
+          canLaunchWriter={terminalAvailable}
           onLaunchWriter={() => {
             // Like any launch: the writer's terminal opens once the server announces it.
             setIsTaskBoardOpen(false);

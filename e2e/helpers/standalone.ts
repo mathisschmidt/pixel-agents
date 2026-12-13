@@ -251,35 +251,38 @@ async function drainRecordedMessages(page: Page): Promise<RecordedServerMessage[
  *  still parses (`http://127.0.0.1:501`). */
 const PRINTED_URL_PATTERN = /Pixel Agents server running at (\S+)\s/;
 
-/**
- * Wait for the URL line the CLI prints on its own stdout, and hand back exactly
- * that string.
- *
- * That printed line is the ONLY channel by which a real operator's browser
- * obtains the server token — the token is what makes the session privileged
- * enough to approve a hook install (the SPA forwards it on the /ws handshake,
- * server/src/httpServer.ts standaloneTokenValid). Reading the token out of
- * `~/.pixel-agents/server.json` and synthesizing an equivalent URL, which this
- * fixture used to do, is the fixture handing ITSELF a capability no browser can
- * reach: the whole standalone suite then stays green over a CLI that prints a
- * bare, wrong-tokened, or unbrowsable URL, and every real user lands in a
- * read-only session whose hooks toggle is silently refused.
- */
-async function waitForPrintedUrl(readOutput: () => string): Promise<string> {
+/** The password every standalone spec's office is set up with. */
+export const E2E_PASSWORD = 'e2e office password';
+
+const SETUP_CODE_PATTERN = /Setup code: (\S+)\s/;
+
+/** Wait for a line the CLI prints on its own stdout, the only channel by which a
+ *  real operator gets the URL and the setup code. */
+async function waitForPrinted(readOutput: () => string, pattern: RegExp): Promise<string> {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
-    const printed = PRINTED_URL_PATTERN.exec(readOutput())?.[1];
+    const printed = pattern.exec(readOutput())?.[1];
     if (printed) {
       return printed;
     }
     await delay(100);
   }
-  throw new Error(`The CLI never printed its server URL:\n${readOutput()}`);
+  throw new Error(`The CLI never printed ${String(pattern)}:\n${readOutput()}`);
 }
 
-/** Open the SPA the way the operator does: by pasting in the URL the CLI printed. */
-async function openStandalonePage(page: Page, printedUrl: string): Promise<void> {
-  await page.goto(printedUrl);
+/**
+ * Open the SPA the way the operator does: the printed URL, then the setup code
+ * (a HOME that already has a password gets the login screen instead).
+ */
+async function openStandalonePage(page: Page, readOutput: () => string): Promise<void> {
+  await page.goto(await waitForPrinted(readOutput, PRINTED_URL_PATTERN));
+  const password = page.getByLabel(/^(Choose a password|Office password)$/);
+  await expect(password).toBeVisible({ timeout: 30_000 });
+  if (await page.getByLabel('Setup code').isVisible()) {
+    await page.getByLabel('Setup code').fill(await waitForPrinted(readOutput, SETUP_CODE_PATTERN));
+  }
+  await password.fill(E2E_PASSWORD);
+  await page.getByRole('button', { name: 'Enter' }).click();
   // Desktop's toolbar has Settings; the phone's top-left button is Menu.
   await expect(page.getByRole('button', { name: /^(Settings|Menu)$/ }).first()).toBeVisible({
     timeout: 30_000,
@@ -300,7 +303,7 @@ export async function launchStandalone(
   fs.mkdirSync(tmpHome, { recursive: true });
   fs.mkdirSync(workspaceDir, { recursive: true });
   // Consent baseline, mirroring the VS Code launch helper: without it the CLI
-  // asks over the tokened /ws handshake and the in-app dialog covers the
+  // asks over the logged-in /ws handshake and the in-app dialog covers the
   // office in every spec. Only when the file does not exist yet — a shared
   // HOME (multi-server) was already seeded by the surface that owns it.
   const configPath = path.join(tmpHome, '.pixel-agents', 'config.json');
@@ -353,11 +356,11 @@ export async function launchStandalone(
     });
     await installMessageRecorder(page);
     await waitForHttpOk(`${hostUrl}/api/health`);
-    // The hook-endpoint Bearer token is a different channel and legitimately
-    // read from the registry — that is where the real hook script reads it too.
-    // The BROWSER's capability may only come from the printed URL below.
+    // The hook-endpoint Bearer token is legitimately read from the registry —
+    // that is where the real hook script reads it too. The BROWSER gets in only
+    // with what the CLI printed.
     const hookServerConfig = await waitForHookServer(tmpHome);
-    await openStandalonePage(page, await waitForPrintedUrl(() => hostStdout));
+    await openStandalonePage(page, () => hostStdout);
     await drainRecordedMessages(page);
 
     return {

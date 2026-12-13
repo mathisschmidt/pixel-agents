@@ -48,12 +48,7 @@ export function McpLight({ state }: { state: McpHealthState | null }) {
   );
 }
 
-interface McpModalProps {
-  /** A read-only office gets no list (configs may hold secrets) and changes nothing. */
-  readOnly: boolean;
-}
-
-export function McpModal({ readOnly }: McpModalProps) {
+export function McpModal() {
   const panel = useMcpPanel();
   const mcp = useMcp();
   const [selected, setSelected] = useState<string>(NEW);
@@ -82,13 +77,11 @@ export function McpModal({ readOnly }: McpModalProps) {
           and only their agents get it, when they start or wake. The servers {mcp.globalLabel}{' '}
           already has (your account&apos;s connectors, plugins) are listed too, read only.
         </p>
-        {readOnly || !mcp.loaded ? (
+        {!mcp.loaded ? (
           <p className="text-sm text-text-muted m-0">
-            {readOnly
-              ? 'A view-only office does not see the servers.'
-              : isBrowserRuntime
-                ? 'Loading…'
-                : 'MCP servers are set up in the browser office (npx pixel-agents).'}
+            {isBrowserRuntime
+              ? 'Loading…'
+              : 'MCP servers are set up in the browser office (npx pixel-agents).'}
           </p>
         ) : (
           <>

@@ -6,7 +6,7 @@ import { awaitingAnswer, subscribeUsage, usageEntry, usageProviderId } from './u
 
 export interface UsageBridge {
   /** Install state; undefined until the server says (and forever on a host
-   *  or a read-only office that is never told). */
+   *  or before the server says). */
   status: UsageBridgeStatus | undefined;
   /** The last known plan usage. */
   limits: UsageLimits | undefined;

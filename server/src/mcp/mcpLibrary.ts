@@ -16,7 +16,7 @@
  * Health lives here, in memory: a check (mcpProbe.ts) runs on demand, after every save, when
  * a furniture is linked to a server, and for the servers placed in the office a while after
  * start and then every MCP_RECHECK_INTERVAL_MS. Every change and every check is broadcast as
- * the whole `mcpServersLoaded` (privileged offices only: configs may hold secrets).
+ * the whole `mcpServersLoaded` (configs may hold secrets).
  */
 
 import { isRecord } from '../../../core/src/isRecord.js';

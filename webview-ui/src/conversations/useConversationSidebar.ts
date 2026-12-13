@@ -12,20 +12,17 @@ export interface ConversationSidebar {
 
 /**
  * The desktop conversation sidebar. Resuming needs a terminal, so only a
- * tokened standalone office lists past conversations. Open unless this
+ * standalone office lists past conversations. Open unless this
  * browser last shut it.
  */
-export function useConversationSidebar(
-  terminalAvailable: boolean,
-  officeReadOnly: boolean,
-): ConversationSidebar {
+export function useConversationSidebar(terminalAvailable: boolean): ConversationSidebar {
   const [open, setOpen] = useState(() => !storedSidebarShut());
   const toggle = useCallback(() => {
     const next = !open;
     storeSidebarShut(!next);
     setOpen(next);
   }, [open]);
-  return { hasSidebar: terminalAvailable && !officeReadOnly, open, toggle };
+  return { hasSidebar: terminalAvailable, open, toggle };
 }
 
 function storedSidebarShut(): boolean {
