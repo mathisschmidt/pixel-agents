@@ -16,6 +16,7 @@ import type { AgentStateStore } from './agentStateStore.js';
 import type {
   AssetCache,
   ReloadAssetsSideEffect,
+  SecurityControls,
   SetHooksEnabledSideEffect,
 } from './clientMessageHandler.js';
 import { handleClientMessage } from './clientMessageHandler.js';
@@ -34,6 +35,7 @@ import type { McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
 import { PasswordGate } from './passwordGate.js';
 import { hookProviderById } from './providers/index.js';
+import { deviceName } from './sessionStore.js';
 import { addTask, getTasks } from './taskBoard/taskBoard.js';
 import { castRoles } from './taskBoard/taskWriter.js';
 import { registerTerminalRoutes } from './terminal/terminalRoutes.js';
@@ -206,7 +208,11 @@ function registerAuthRoutes(
     LOGIN_PATH,
     { ...body('password'), preHandler },
     async (request, reply) => {
-      const result = await passwords.login(request.ip, request.body.password);
+      const result = await passwords.login(
+        request.ip,
+        request.body.password,
+        request.headers['user-agent'],
+      );
       if (result === 'limited') return reply.code(429).send('too many attempts');
       if (result === 'wrong') return reply.code(401).send('wrong password');
       return sendSession(request, reply, result.session);
@@ -217,7 +223,12 @@ function registerAuthRoutes(
     { ...body('code', 'password'), preHandler },
     async (request, reply) => {
       const { code, password } = request.body;
-      const result = await passwords.setup(request.ip, code, password);
+      const result = await passwords.setup(
+        request.ip,
+        code,
+        password,
+        request.headers['user-agent'],
+      );
       if (typeof result === 'object') return sendSession(request, reply, result.session);
       const status = { wrong: 401, limited: 429, expired: 410, invalid: 400, exists: 409 };
       return reply.code(status[result]).send(result);
@@ -331,26 +342,26 @@ function registerWebSocketRoute(
       socket.close(WS_CLOSE_FORBIDDEN_ORIGIN, 'forbidden origin');
       return;
     }
-    const passwordVersion = passwords?.version() ?? '';
     const lock = () => {
       if (passwords?.version()) socket.close(WS_CLOSE_LOCKED, 'password required');
       else socket.close(WS_CLOSE_SETUP, 'setup required');
     };
-    if (
-      passwords &&
-      (!hostAllowed(request.headers.host, allowedHostnames) ||
-        !passwords.hasSession(request.headers.cookie))
-    ) {
+    const session =
+      passwords && hostAllowed(request.headers.host, allowedHostnames)
+        ? passwords.session(request.headers.cookie)
+        : null;
+    if (passwords && !session) {
       lock();
       return;
     }
 
     const { store } = options;
-    // A password change or reset ends every session.
-    const offPassword = passwords?.onChange(lock);
-    const changePassword = passwords
-      ? (current: string, next: string) => passwords.change(request.ip, current, next)
-      : undefined;
+    // Revoked, expired, or the password changed: the socket goes too.
+    const offCheck = passwords?.onCheck((live) => {
+      if (!live.has(session!)) lock();
+    });
+    const security =
+      passwords && session ? sessionSecurity(passwords, session, request.ip) : undefined;
 
     // Pipe store events to WebSocket client
     const onAgentAdded = (id: number, agent: AgentState) => {
@@ -373,8 +384,8 @@ function registerWebSocketRoute(
     socket.on('message', (data: Buffer | string) => {
       // A closed (revoked) client may keep sending until its side answers.
       if (socket.readyState !== 1) return;
-      // Changed since the handshake but not yet noticed by the poll.
-      if (passwords && passwords.version() !== passwordVersion) return;
+      // Ended since the handshake but not yet noticed by the poll.
+      if (passwords && !passwords.touch(session!)) return;
       try {
         const msg = JSON.parse(data.toString()) as Record<string, unknown>;
         if (!options.embedded && msg.type) {
@@ -390,7 +401,7 @@ function registerWebSocketRoute(
           ptyManager: options.ptyManager,
           monitor: options.monitor,
           mcp: options.mcp,
-          changePassword,
+          security,
         });
       } catch {
         // Malformed JSON, ignore
@@ -401,9 +412,29 @@ function registerWebSocketRoute(
       store.off('agentAdded', onAgentAdded);
       store.off('agentRemoved', onAgentRemoved);
       store.off('broadcast', onBroadcast);
-      offPassword?.();
+      offCheck?.();
     });
   });
+}
+
+/** What the Security dialog of one logged-in client may do. */
+function sessionSecurity(passwords: PasswordGate, own: string, address: string): SecurityControls {
+  return {
+    changePassword: (current, next) => passwords.change(address, current, next),
+    revoke: (password, id) => passwords.revoke(address, own, password, id),
+    sessions: () =>
+      passwords
+        .sessions()
+        .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
+        .map(({ id, userAgent, ip, createdAt, lastSeenAt }) => ({
+          id,
+          device: deviceName(userAgent),
+          ip,
+          createdAt,
+          lastSeenAt,
+          current: id === own,
+        })),
+  };
 }
 
 // ── Auth Helper ────────────────────────────────────────────────

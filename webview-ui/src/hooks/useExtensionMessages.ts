@@ -36,7 +36,7 @@ import { handleSkillMessage } from '../skills/skillStore.js';
 import { handleTaskMessage } from '../taskBoard/taskStore.js';
 import { transport } from '../transport/index.js';
 import { onReconnect } from '../transport/onReconnect.js';
-import { setPasswordStatus } from '../transport/passwordStore.js';
+import { setPasswordStatus, setSessions } from '../transport/passwordStore.js';
 import { handleUsageMessage } from '../usage/usageStore.js';
 
 /**
@@ -377,7 +377,10 @@ export function useExtensionMessages(
         return;
       }
 
-      if (msg.type === 'passwordStatus') {
+      if (msg.type === 'sessionList') {
+        setSessions(msg.sessions);
+        return;
+      } else if (msg.type === 'passwordStatus') {
         setPasswordStatus(msg);
         return;
       }

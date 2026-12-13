@@ -24,6 +24,18 @@ const ASSET_RELOAD_TIMEOUT_MS = 15_000;
 const CONNECTION_STATE_TIMEOUT_MS = 15_000;
 
 test.describe('Standalone / UI', () => {
+  test('the Security dialog lists the session and logs it out @area:standalone', async ({
+    page,
+    standalone,
+  }) => {
+    void standalone;
+    await openSettingsModal(page);
+    await page.getByRole('button', { name: 'Security', exact: true }).click();
+    await expect(page.getByText('(this one)')).toBeVisible();
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await expect(page.getByLabel('Office password')).toBeVisible();
+  });
+
   test('closeAgent despawns the character @area:standalone', async ({ page, standalone }) => {
     await setSettings(page, {
       alwaysShowLabels: true,

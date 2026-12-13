@@ -113,6 +113,7 @@ components:
         - $ref: '#/components/schemas/CarpetTilesLoaded'
         # Settings & config
         - $ref: '#/components/schemas/PasswordStatus'
+        - $ref: '#/components/schemas/SessionList'
         - $ref: '#/components/schemas/SettingsLoaded'
         - $ref: '#/components/schemas/BypassPermissionsUpdated'
         - $ref: '#/components/schemas/HooksStatus'
@@ -166,6 +167,8 @@ components:
         - $ref: '#/components/schemas/SaveLayout'
         - $ref: '#/components/schemas/SaveCharacterProfiles'
         - $ref: '#/components/schemas/SetPassword'
+        - $ref: '#/components/schemas/RequestSessions'
+        - $ref: '#/components/schemas/RevokeSessions'
         - $ref: '#/components/schemas/SetSoundEnabled'
         - $ref: '#/components/schemas/SetLastSeenVersion'
         - $ref: '#/components/schemas/SetAlwaysShowLabels'
@@ -1488,8 +1491,8 @@ components:
 
     PasswordStatus:
       description: >-
-        This office has a password the client may change (standalone only; sent
-        first on webviewReady). `error` says why a change was not saved.
+        This office has a Security dialog (standalone only; sent first on
+        webviewReady). `error` says why a security action was refused.
       type: object
       additionalProperties: false
       required: [type]
@@ -1498,6 +1501,40 @@ components:
           const: passwordStatus
         error:
           type: string
+
+    SessionList:
+      description: >-
+        The logged-in sessions, most recently used first. Answers requestSessions
+        and a revokeSessions that succeeded.
+      type: object
+      additionalProperties: false
+      required: [type, sessions]
+      properties:
+        type:
+          const: sessionList
+        sessions:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionInfo'
+
+    SessionInfo:
+      type: object
+      additionalProperties: false
+      required: [id, device, ip, createdAt, lastSeenAt, current]
+      properties:
+        id:
+          type: string
+        device:
+          type: string
+        ip:
+          type: string
+        createdAt:
+          type: number
+        lastSeenAt:
+          type: number
+        current:
+          description: The session of the client being answered.
+          type: boolean
 
     TerminalAvailability:
       description: >-
@@ -1661,6 +1698,29 @@ components:
         password:
           type: string
         currentPassword:
+          type: string
+
+    RequestSessions:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: requestSessions
+
+    RevokeSessions:
+      description: >-
+        End one session, or without `sessionId` every session but the sender's.
+        `password` is proved again, except to end the sender's own session.
+      type: object
+      additionalProperties: false
+      required: [type, password]
+      properties:
+        type:
+          const: revokeSessions
+        password:
+          type: string
+        sessionId:
           type: string
 
     SetSoundEnabled:

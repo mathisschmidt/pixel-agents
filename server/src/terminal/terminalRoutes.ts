@@ -63,11 +63,11 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
         return;
       }
       const { passwords } = options;
-      const passwordVersion = passwords?.version() ?? '';
-      if (
-        !hostAllowed(request.headers.host, options.allowedHostnames) ||
-        !passwords?.hasSession(request.headers.cookie)
-      ) {
+      const id =
+        passwords && hostAllowed(request.headers.host, options.allowedHostnames)
+          ? passwords.session(request.headers.cookie)
+          : null;
+      if (!passwords || !id) {
         socket.close(WS_CLOSE_LOCKED, 'password required');
         return;
       }
@@ -128,13 +128,13 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
         preReplay.length = 0;
       });
 
-      const offPassword = passwords.onChange(() => {
-        socket.close(WS_CLOSE_LOCKED, 'password required');
+      const offCheck = passwords.onCheck((live) => {
+        if (!live.has(id)) socket.close(WS_CLOSE_LOCKED, 'password required');
       });
 
       socket.on('message', (raw: Buffer | string) => {
         if (socket.readyState !== WS_OPEN) return;
-        if (passwords.version() !== passwordVersion) return;
+        if (!passwords.touch(id)) return;
         const frame = parseClientFrame(raw.toString());
         if (!frame) return; // Malformed/unknown frames are ignored, never thrown on.
         if (frame.type === 'input') {
@@ -150,7 +150,7 @@ export function registerTerminalRoutes(app: FastifyInstance, options: TerminalRo
         // ends it.
         offData();
         offExit();
-        offPassword();
+        offCheck();
       });
     },
   );

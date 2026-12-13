@@ -10,6 +10,7 @@ import {
   WS_CLOSE_LOCKED,
   WS_CLOSE_SETUP,
 } from '../../core/src/constants.js';
+import type { SessionInfo } from '../../core/src/messages.js';
 import { LOGIN_MAX_ATTEMPTS } from '../src/constants.js';
 
 let tmpBase: string;
@@ -19,6 +20,7 @@ vi.mock('os', async () => {
   return { ...actual, homedir: () => tmpBase };
 });
 
+const { SESSION_IDLE_MS, SESSION_MAX_AGE_MS } = await import('../src/constants.js');
 const { PixelAgentsServer } = await import('../src/server.js');
 const { AgentStateStore } = await import('../src/agentStateStore.js');
 const { createSetupCode, resetAuth } = await import('../src/passwordGate.js');
@@ -195,6 +197,64 @@ describe('mandatory login', () => {
     const file = path.join(tmpBase, '.pixel-agents', 'password');
     expect(fs.readFileSync(file, 'utf-8')).not.toContain(next);
     if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it('lists sessions by device and revokes them with the password, closing their sockets', async () => {
+    const mine = await choosePassword();
+    const phone = cookieOf(await login(PASSWORD, { 'user-agent': 'iPhone Safari/605' }));
+    const laptop = cookieOf(await login(PASSWORD));
+    const me = await open('/ws', mine);
+    const other = await open('/ws', phone);
+    const otherTerminal = await open('/terminal/1', phone);
+    const third = await open('/ws', laptop);
+    const file = path.join(tmpBase, '.pixel-agents', 'sessions');
+    expect(fs.readFileSync(file, 'utf-8')).not.toContain(phone.split('=')[1]);
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+
+    const listed = () =>
+      me.messages.filter((m) => m.type === 'sessionList').at(-1)?.sessions as SessionInfo[];
+    send(me, { type: 'requestSessions' });
+    await vi.waitFor(() => expect(listed()).toHaveLength(3));
+    const phoneId = listed().find((s) => s.device === 'Safari on iPhone')!.id;
+
+    send(me, { type: 'revokeSessions', password: 'guess', sessionId: phoneId });
+    await vi.waitFor(() => expect(received(me, 'passwordStatus')).toHaveProperty('error'));
+    send(me, { type: 'revokeSessions', password: PASSWORD, sessionId: phoneId });
+    expect(await other.closed).toBe(WS_CLOSE_LOCKED);
+    expect(await otherTerminal.closed).toBe(WS_CLOSE_LOCKED);
+    await vi.waitFor(() => expect(listed()).toHaveLength(2));
+    expect(await (await open('/ws', phone)).closed).toBe(WS_CLOSE_LOCKED);
+
+    send(me, { type: 'revokeSessions', password: PASSWORD });
+    expect(await third.closed).toBe(WS_CLOSE_LOCKED);
+    await vi.waitFor(() => expect(listed()).toHaveLength(1));
+
+    // Logging oneself out asks for no password.
+    send(me, { type: 'revokeSessions', password: '', sessionId: listed()[0].id });
+    expect(await me.closed).toBe(WS_CLOSE_LOCKED);
+  });
+
+  it('expires a session left idle, or too old', async () => {
+    const cookie = await choosePassword();
+    const file = path.join(tmpBase, '.pixel-agents', 'sessions');
+    const record = fs.readFileSync(file, 'utf-8');
+    const aged = (patch: object) =>
+      fs.writeFileSync(
+        file,
+        JSON.stringify((JSON.parse(record) as object[]).map((s) => ({ ...s, ...patch }))),
+      );
+    for (const patch of [
+      { lastSeenAt: Date.now() - SESSION_IDLE_MS - 1 },
+      { createdAt: Date.now() - SESSION_MAX_AGE_MS - 1 },
+    ]) {
+      aged(patch);
+      expect(await (await open('/ws', cookie)).closed).toBe(WS_CLOSE_LOCKED);
+    }
+    aged({});
+    const member = await open('/ws', cookie);
+    aged({ lastSeenAt: 0 });
+    // The poll closes a socket whose session ran out.
+    expect(await member.closed).toBe(WS_CLOSE_LOCKED);
   });
 
   it('notices a reset on the host, without a restart', async () => {

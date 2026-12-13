@@ -1,4 +1,5 @@
 import type { StateAdapter } from '../../core/src/adapter.js';
+import type { SessionInfo } from '../../core/src/messages.js';
 import { rosterPick } from '../../core/src/paletteUtils.js';
 import type { HookProvider } from '../../core/src/provider.js';
 import { resendAgentActivity } from './agentActivityResend.js';
@@ -106,8 +107,8 @@ export interface ClientMessageContext {
   monitor?: AgentMonitor;
   /** The MCP servers (standalone): the CLI's global ones and the office's. */
   mcp?: McpLibrary;
-  /** Standalone only. Resolves to why not, or null once the password changed. */
-  changePassword?: (current: string, next: string) => Promise<string | null>;
+  /** Standalone only: the client's Security dialog. */
+  security?: SecurityControls;
 }
 
 // ── Setting key constants (mirror adapters/vscode/constants.ts) ──
@@ -166,6 +167,41 @@ function launchRefusedReply(send: WsSend, directoryPath: string | undefined) {
     send({ type: 'launchRefused', reason, ...(directoryPath ? { directoryPath } : {}) });
 }
 
+/** What a logged-in standalone client may do to the office's access. Each
+ *  resolves to why not, or null once done. */
+export interface SecurityControls {
+  changePassword: (current: string, next: string) => Promise<string | null>;
+  revoke: (password: string, sessionId?: string) => Promise<string | null>;
+  sessions: () => SessionInfo[];
+}
+
+function handleSecurityMessage(
+  msg: Record<string, unknown>,
+  send: WsSend,
+  security: SecurityControls,
+): void {
+  const sendSessions = () => send({ type: 'sessionList', sessions: security.sessions() });
+  const report = (error: string | null) => {
+    if (error) send({ type: 'passwordStatus', error });
+    else sendSessions();
+  };
+  if (msg.type === 'requestSessions') {
+    sendSessions();
+  } else if (msg.type === 'setPassword') {
+    const { password, currentPassword } = msg;
+    if (typeof password !== 'string' || typeof currentPassword !== 'string') return;
+    // Success ends this session too: nothing is left to answer.
+    void security.changePassword(currentPassword, password).then((error) => {
+      if (error) report(error);
+    });
+  } else {
+    const { password, sessionId } = msg;
+    if (typeof password !== 'string') return;
+    if (sessionId !== undefined && (typeof sessionId !== 'string' || !sessionId)) return;
+    void security.revoke(password, sessionId).then(report);
+  }
+}
+
 /**
  * Handle incoming ClientMessage from a WebSocket client.
  *
@@ -182,13 +218,12 @@ export function handleClientMessage(
   const adapter = store.getAdapter();
 
   // Whoever reaches this function is logged in: the transport refuses the rest.
-  if (msg.type === 'setPassword') {
-    const { password, currentPassword } = msg;
-    if (!ctx.changePassword) return;
-    if (typeof password !== 'string' || typeof currentPassword !== 'string') return;
-    void ctx.changePassword(currentPassword, password).then((error) => {
-      if (error) send({ type: 'passwordStatus', error });
-    });
+  if (
+    msg.type === 'setPassword' ||
+    msg.type === 'requestSessions' ||
+    msg.type === 'revokeSessions'
+  ) {
+    if (ctx.security) handleSecurityMessage(msg, send, ctx.security);
     return;
   }
 
@@ -706,8 +741,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   const { store, runtime, cache } = ctx;
   const adapter = store.getAdapter();
 
-  // 0. A standalone office offers to change its password.
-  if (ctx.changePassword) send({ type: 'passwordStatus' });
+  // 0. A standalone office offers its Security dialog.
+  if (ctx.security) send({ type: 'passwordStatus' });
 
   // 1. Provider capabilities (must arrive before any agent messages)
   send({

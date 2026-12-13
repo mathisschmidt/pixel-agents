@@ -193,7 +193,15 @@ export const SETUP_CODE_TTL_MS = 15 * 60_000;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 256;
 export const SESSION_COOKIE_NAME = 'pixel_agents_session';
+export const SESSIONS_FILE_NAME = 'sessions';
+/** A session ends this long after its login, or after this long unused. */
 export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const SESSION_IDLE_MS = 7 * 24 * 60 * 60 * 1000;
+/** How stale "last seen" may get before it is written again. */
+export const SESSION_TOUCH_MS = 60_000;
+/** Past this, a new login drops the least recently used session. */
+export const SESSION_MAX_COUNT = 50;
+export const SESSION_USER_AGENT_MAX_LENGTH = 300;
 /** Login attempts one address gets per window (a success clears them). */
 export const LOGIN_MAX_ATTEMPTS = 5;
 export const LOGIN_WINDOW_MS = 60_000;

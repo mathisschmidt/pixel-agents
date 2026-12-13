@@ -5,8 +5,9 @@ import { useOfficeRadio } from '../music/useOfficeRadio.js';
 import { isSoundEnabled, setSoundEnabled } from '../notificationSound.js';
 import { isBrowserRuntime } from '../runtime.js';
 import { transport } from '../transport/index.js';
+import { usePassword } from '../transport/passwordStore.js';
 import { useUsageBridge } from '../usage/useUsageBridge.js';
-import { PasswordSetting } from './PasswordSetting.js';
+import { SecurityModal } from './SecurityModal.js';
 import { Button } from './ui/Button.js';
 import { Checkbox } from './ui/Checkbox.js';
 import { MenuItem } from './ui/MenuItem.js';
@@ -73,6 +74,8 @@ export function SettingsModal({
   onExportLayout,
   onImportLayout,
 }: SettingsModalProps) {
+  const { status: security } = usePassword();
+  const [securityOpen, setSecurityOpen] = useState(false);
   // The office radio's player is a per-browser setting the radio keeps itself.
   const radio = useOfficeRadio();
   const [soundLocal, setSoundLocal] = useState(isSoundEnabled);
@@ -275,8 +278,9 @@ export function SettingsModal({
           onChange={onToggleShowHostDirectories}
         />
         <Checkbox label="Debug View" checked={isDebugMode} onChange={onToggleDebugMode} />
-        <PasswordSetting />
+        {security && <MenuItem onClick={() => setSecurityOpen(true)}>Security</MenuItem>}
       </Modal>
+      <SecurityModal isOpen={securityOpen} onClose={() => setSecurityOpen(false)} />
       {usageBridge && (
         <Modal
           isOpen={confirmUsageBars}

@@ -7,15 +7,13 @@
  * ~/.pixel-agents (0600) and are read afresh every time, so `--reset-auth` on
  * the host is the recovery path and a running server follows it.
  *
- * Sessions are stateless: `<expiry>.<HMAC(record secret, expiry)>`. Setting a
- * password mints a new secret, so changing or resetting it ends every session,
- * while a server restart ends none.
+ * Sessions are server side (sessionStore.ts). `secret` is the password's version:
+ * setting a password mints a new one, so changing or resetting it ends every
+ * session, while a server restart ends none.
  */
 
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 import { promisify } from 'util';
 
 import {
@@ -25,14 +23,23 @@ import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   PASSWORD_POLL_INTERVAL_MS,
-  SERVER_JSON_DIR,
   SESSION_COOKIE_NAME,
-  SESSION_MAX_AGE_MS,
   SETUP_CODE_ALPHABET,
   SETUP_CODE_FILE_NAME,
   SETUP_CODE_LENGTH,
   SETUP_CODE_TTL_MS,
 } from './constants.js';
+import {
+  authFile,
+  createSession,
+  forgetSessions,
+  liveSessions,
+  removeSessions,
+  sessionId,
+  type SessionRecord,
+  touchSession,
+  writeSecretFile,
+} from './sessionStore.js';
 import { timingSafeStringEqual } from './wsAuth.js';
 
 const scrypt = promisify<string, Buffer, number, Buffer>(crypto.scrypt);
@@ -44,19 +51,8 @@ interface PasswordRecord {
   secret: string;
 }
 
-function authFile(name: string): string {
-  return path.join(os.homedir(), SERVER_JSON_DIR, name);
-}
 const passwordFile = () => authFile(PASSWORD_FILE_NAME);
 const setupCodeFile = () => authFile(SETUP_CODE_FILE_NAME);
-
-/** tmp + rename, mode 0600: never a torn or readable record. */
-function writeSecretFile(file: string, content: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.rmSync(`${file}.tmp`, { force: true });
-  fs.writeFileSync(`${file}.tmp`, content, { mode: 0o600 });
-  fs.renameSync(`${file}.tmp`, file);
-}
 
 /** Case, spaces and dashes don't matter when the code is typed. */
 function hashSetupCode(code: string): string {
@@ -115,29 +111,20 @@ function readRecord(): PasswordRecord | null {
 export function resetAuth(): void {
   fs.rmSync(passwordFile(), { force: true });
   fs.rmSync(setupCodeFile(), { force: true });
+  forgetSessions();
 }
 
 export function passwordIsSet(): boolean {
   return readRecord() !== null;
 }
 
-function sign(secret: string, expiry: string): string {
-  return crypto.createHmac('sha256', secret).update(expiry).digest('base64url');
-}
-
-function newSession(secret: string): string {
-  const expiry = String(Date.now() + SESSION_MAX_AGE_MS);
-  return `${expiry}.${sign(secret, expiry)}`;
-}
-
 export class PasswordGate {
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(live: ReadonlySet<string>) => void>();
   private readonly attempts = new Map<string, { count: number; resetAt: number }>();
-  private seen = this.version();
   private readonly timer: ReturnType<typeof setInterval>;
 
   constructor() {
-    // Catches a change made outside this server (--reset-auth, another server).
+    // Catches an expiry, and a change made outside this server (--reset-auth, another server).
     this.timer = setInterval(() => this.check(), PASSWORD_POLL_INTERVAL_MS);
     this.timer.unref();
   }
@@ -147,22 +134,25 @@ export class PasswordGate {
     this.listeners.clear();
   }
 
-  /** Changes whenever the password does ('' = none). A connection that logged in
-   *  under another version has lost its session. */
+  /** Changes whenever the password does ('' = none). */
   version(): string {
     return readRecord()?.secret ?? '';
   }
 
-  onChange(listener: () => void): () => void {
+  /** `listener` gets the ids of the live sessions, every poll and every revoke. */
+  onCheck(listener: (live: ReadonlySet<string>) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
   private check(): void {
-    const version = this.version();
-    if (version === this.seen) return;
-    this.seen = version;
-    for (const listener of this.listeners) listener();
+    if (this.listeners.size === 0) return;
+    const live = new Set(this.sessions().map((s) => s.id));
+    for (const listener of this.listeners) listener(live);
+  }
+
+  sessions(): SessionRecord[] {
+    return liveSessions(this.version());
   }
 
   /** Returns why not, or null once it is on disk. */
@@ -189,10 +179,35 @@ export class PasswordGate {
 
   /** Change the password of a logged-in client, who proves the current one. */
   async change(address: string, current: string, next: string): Promise<string | null> {
-    const proof = await this.login(address, current);
-    if (proof === 'limited') return 'Too many attempts. Wait a minute.';
-    if (proof === 'wrong') return 'Wrong current password.';
-    return this.set(next);
+    return (await this.refusal(address, current)) ?? this.set(next);
+  }
+
+  /** End another session, or with no `id` all but `own`. Ending others asks
+   *  for the password again; logging `own` out does not. */
+  async revoke(
+    address: string,
+    own: string,
+    password: string,
+    id?: string,
+  ): Promise<string | null> {
+    if (id !== own) {
+      const refused = await this.refusal(address, password);
+      if (refused) return refused;
+    }
+    try {
+      removeSessions(this.version(), (other) => (id ? other === id : other !== own));
+    } catch (err) {
+      console.error(`[Pixel Agents] Could not save the sessions: ${String(err)}`);
+      return 'Could not end the session (see the server log).';
+    }
+    this.check();
+    return null;
+  }
+
+  private async refusal(address: string, password: string): Promise<string | null> {
+    const proof = await this.verify(address, password);
+    if (typeof proof === 'object') return null;
+    return proof === 'limited' ? 'Too many attempts. Wait a minute.' : 'Wrong current password.';
   }
 
   /** First setup: the code from the host's terminal buys the right to choose
@@ -201,6 +216,7 @@ export class PasswordGate {
     address: string,
     code: string,
     password: string,
+    userAgent = '',
   ): Promise<{ session: string } | 'wrong' | 'expired' | 'limited' | 'invalid' | 'exists'> {
     if (passwordIsSet()) return 'exists';
     if (passwordLengthError(password)) return 'invalid';
@@ -211,7 +227,7 @@ export class PasswordGate {
     fs.rmSync(setupCodeFile(), { force: true });
     if (await this.set(password)) return 'expired';
     const record = readRecord();
-    return record ? { session: newSession(record.secret) } : 'expired';
+    return record ? { session: createSession(record.secret, address, userAgent) } : 'expired';
   }
 
   /** False once `address` has used up its attempts for this window. */
@@ -227,12 +243,12 @@ export class PasswordGate {
     return true;
   }
 
-  /** One login attempt from `address`: the Set-Cookie value's session, or why not.
+  /** One password attempt from `address`: the version it proved, or why not.
    *  Attempts are counted BEFORE the slow hash, so parallel guesses can't slip by. */
-  async login(
+  private async verify(
     address: string,
     password: string,
-  ): Promise<{ session: string } | 'wrong' | 'limited'> {
+  ): Promise<{ version: string } | 'wrong' | 'limited'> {
     if (!this.countAttempt(address)) return 'limited';
 
     const record = readRecord();
@@ -240,21 +256,35 @@ export class PasswordGate {
     const hash = await scrypt(password, Buffer.from(record.salt, 'base64'), HASH_BYTES);
     if (!timingSafeStringEqual(hash.toString('base64'), record.hash)) return 'wrong';
     this.attempts.delete(address);
-    return { session: newSession(record.secret) };
+    return { version: record.secret };
   }
 
-  /** Whether a request's Cookie header carries a live session of the current password. */
-  hasSession(cookieHeader: string | undefined): boolean {
-    const record = readRecord();
-    if (!record?.hash) return false;
+  /** A login: the Set-Cookie value's session, or why not. */
+  async login(
+    address: string,
+    password: string,
+    userAgent = '',
+  ): Promise<{ session: string } | 'wrong' | 'limited'> {
+    const proof = await this.verify(address, password);
+    if (typeof proof !== 'object') return proof;
+    return { session: createSession(proof.version, address, userAgent) };
+  }
+
+  /** The id of the live session a request's Cookie header carries, or null. */
+  session(cookieHeader: string | undefined): string | null {
     const prefix = `${SESSION_COOKIE_NAME}=`;
-    return (cookieHeader ?? '').split(';').some((part) => {
+    for (const part of (cookieHeader ?? '').split(';')) {
       const cookie = part.trim();
-      if (!cookie.startsWith(prefix)) return false;
-      const [expiry = '', signature = ''] = cookie.slice(prefix.length).split('.');
-      return (
-        Number(expiry) > Date.now() && timingSafeStringEqual(signature, sign(record.secret, expiry))
-      );
-    });
+      if (!cookie.startsWith(prefix)) continue;
+      const id = sessionId(cookie.slice(prefix.length));
+      if (this.touch(id)) return id;
+    }
+    return null;
+  }
+
+  /** Whether the session is still live, noting that it was just used. */
+  touch(id: string): boolean {
+    const record = readRecord();
+    return !!record?.hash && touchSession(record.secret, id);
   }
 }

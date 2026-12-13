@@ -35,6 +35,7 @@ export type ServerMessage =
   | WallTilesLoaded
   | CarpetTilesLoaded
   | PasswordStatus
+  | SessionList
   | SettingsLoaded
   | BypassPermissionsUpdated
   | HooksStatus
@@ -77,6 +78,8 @@ export type ClientMessage =
   | SaveLayout
   | SaveCharacterProfiles
   | SetPassword
+  | RequestSessions
+  | RevokeSessions
   | SetSoundEnabled
   | SetLastSeenVersion
   | SetAlwaysShowLabels
@@ -398,6 +401,20 @@ export interface CarpetTilesLoaded {
 export interface PasswordStatus {
   type: 'passwordStatus';
   error?: string;
+}
+
+export interface SessionList {
+  type: 'sessionList';
+  sessions: SessionInfo[];
+}
+
+export interface SessionInfo {
+  id: string;
+  device: string;
+  ip: string;
+  createdAt: number;
+  lastSeenAt: number;
+  current: boolean;
 }
 
 export interface SettingsLoaded {
@@ -807,6 +824,16 @@ export interface SetPassword {
   type: 'setPassword';
   password: string;
   currentPassword: string;
+}
+
+export interface RequestSessions {
+  type: 'requestSessions';
+}
+
+export interface RevokeSessions {
+  type: 'revokeSessions';
+  password: string;
+  sessionId?: string;
 }
 
 export interface SetSoundEnabled {

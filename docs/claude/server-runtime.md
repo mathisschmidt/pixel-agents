@@ -65,7 +65,8 @@ Messages over `/ws` launch shells and rewrite persisted state, so a standalone c
 - Change: Settings, with the current password (8 to 256 characters). Every session ends, the changer's included.
 - Recovery: `pixel-agents --reset-auth` on the host forgets the password and prints a new code; a running server notices within a second. There is no network reset.
 - Stored as a salted scrypt hash, mode 0600; an unreadable or damaged file locks everyone out until a reset.
-- Sessions are stateless cookies (`HttpOnly`, `SameSite=Strict`, 30 days) signed with a secret minted at each set: they survive restarts and end when the password changes.
+- Sessions are server side (`sessionStore.ts`, `~/.pixel-agents/sessions`, 0600): the `HttpOnly`, `SameSite=Strict` cookie is a random token, only its SHA-256 is stored, with device (User-Agent), IP (the peer: a proxy's own behind one), created and last seen. They end 30 days after login or after 7 days unused, survive restarts, and all end when the password changes.
+- Settings → Security lists them; revoking one or all others asks for the password again (logging yourself out doesn't). A revoked or expired session's sockets close within a second (`PasswordGate.onCheck`).
 - Login and setup allow 5 attempts per minute per peer address. Behind a reverse proxy every visitor shares one address, so a guesser can delay others' logins.
 - **Plain HTTP on a LAN sends the password and the session cookie unencrypted.** Put TLS in front (e.g. Tailscale Serve).
 
@@ -85,7 +86,7 @@ Per-agent runtime data: provider reference, session key, transcript-fallback fie
 
 ```
 ~/.pixel-agents/
-  (all of these but hooks/, server.json, servers/, password, setup-code and pty-host/ follow the data folder: `--data-dir` / PIXEL_AGENTS_DATA_DIR, server/src/dataDir.ts)
+  (all of these but hooks/, server.json, servers/, password, sessions, setup-code and pty-host/ follow the data folder: `--data-dir` / PIXEL_AGENTS_DATA_DIR, server/src/dataDir.ts)
   config.json              { vscode, standalone, externalAssetDirectories, hooksConsent, hooksEnabled (both per-provider), directories (name, path, characterOrder: never characters), recentCharacters, charactersMadeGlobal }
   vscode-state.json        { agents, seats, cardOrder }
   standalone-state.json    { agents, seats, cardOrder }
@@ -94,6 +95,7 @@ Per-agent runtime data: provider reference, session key, transcript-fallback fie
   wardrobe-items.json      WardrobeItem[]: custom items saved from the pixel editor (absent = none)
   server.json              { port, pid, authToken }
   password                 { salt, hash, secret } (0600, not in the data folder)
+  sessions                 SessionRecord[]: hashed session ids (0600, not in the data folder)
   setup-code               { hash, expiresAt } — a pending first setup (0600, not in the data folder)
   usage-limits.json        { [providerId]: { fiveHour?, sevenDay?, updatedAt } } — last plan-usage report (usage bars)
   tasks.json               Task[] — the task board (shared across surfaces; absent = empty)
