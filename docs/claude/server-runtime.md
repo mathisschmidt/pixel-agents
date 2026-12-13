@@ -67,6 +67,7 @@ Messages over `/ws` launch shells and rewrite persisted state, so a standalone c
 - Stored as a salted scrypt hash, mode 0600; an unreadable or damaged file locks everyone out until a reset.
 - Sessions are server side (`sessionStore.ts`, `~/.pixel-agents/sessions`, 0600): the `HttpOnly`, `SameSite=Strict` cookie is a random token, only its SHA-256 is stored, with device (User-Agent), IP (the peer: a proxy's own behind one), created and last seen. They end 30 days after login or after 7 days unused, survive restarts, and all end when the password changes.
 - Settings → Security lists them; revoking one or all others asks for the password again (logging yourself out doesn't). A revoked or expired session's sockets close within a second (`PasswordGate.onCheck`).
+- TOTP (`totp.ts`, `~/.pixel-agents/totp`, 0600, optional): RFC 6238, one step either side, a step never accepted twice; 10 hashed one-time recovery codes. A login with the right password answers 401 `code required` until `code` is sent; the address's attempts are forgotten only after both factors. Enrolling and turning off ask for the password; a password change keeps it, `--reset-auth` drops it. A damaged record stays on and matches nothing.
 - Login and setup allow 5 attempts per minute per peer address. Behind a reverse proxy every visitor shares one address, so a guesser can delay others' logins.
 - **Plain HTTP on a LAN sends the password and the session cookie unencrypted.** Put TLS in front (e.g. Tailscale Serve).
 
@@ -86,7 +87,7 @@ Per-agent runtime data: provider reference, session key, transcript-fallback fie
 
 ```
 ~/.pixel-agents/
-  (all of these but hooks/, server.json, servers/, password, sessions, setup-code and pty-host/ follow the data folder: `--data-dir` / PIXEL_AGENTS_DATA_DIR, server/src/dataDir.ts)
+  (all of these but hooks/, server.json, servers/, password, totp, sessions, setup-code and pty-host/ follow the data folder: `--data-dir` / PIXEL_AGENTS_DATA_DIR, server/src/dataDir.ts)
   config.json              { vscode, standalone, externalAssetDirectories, hooksConsent, hooksEnabled (both per-provider), directories (name, path, characterOrder: never characters), recentCharacters, charactersMadeGlobal }
   vscode-state.json        { agents, seats, cardOrder }
   standalone-state.json    { agents, seats, cardOrder }
@@ -95,6 +96,7 @@ Per-agent runtime data: provider reference, session key, transcript-fallback fie
   wardrobe-items.json      WardrobeItem[]: custom items saved from the pixel editor (absent = none)
   server.json              { port, pid, authToken }
   password                 { salt, hash, secret } (0600, not in the data folder)
+  totp                     { secret, lastStep, recovery: hashes } — only while TOTP is on (0600, not in the data folder)
   sessions                 SessionRecord[]: hashed session ids (0600, not in the data folder)
   setup-code               { hash, expiresAt } — a pending first setup (0600, not in the data folder)
   usage-limits.json        { [providerId]: { fiveHour?, sevenDay?, updatedAt } } — last plan-usage report (usage bars)

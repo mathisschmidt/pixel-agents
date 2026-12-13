@@ -173,6 +173,11 @@ export interface SecurityControls {
   changePassword: (current: string, next: string) => Promise<string | null>;
   revoke: (password: string, sessionId?: string) => Promise<string | null>;
   sessions: () => SessionInfo[];
+  beginTotp: (password: string) => Promise<{ secret: string; uri: string } | { error: string }>;
+  enableTotp: (code: string) => string[] | { error: string };
+  disableTotp: (password: string) => Promise<string | null>;
+  /** Undefined = TOTP is off. */
+  recoveryCodesLeft: () => number | undefined;
 }
 
 function handleSecurityMessage(
@@ -180,13 +185,35 @@ function handleSecurityMessage(
   send: WsSend,
   security: SecurityControls,
 ): void {
-  const sendSessions = () => send({ type: 'sessionList', sessions: security.sessions() });
+  const sendState = () => {
+    const left = security.recoveryCodesLeft();
+    send({
+      type: 'securityState',
+      sessions: security.sessions(),
+      ...(left === undefined ? {} : { recoveryCodesLeft: left }),
+    });
+  };
   const report = (error: string | null) => {
     if (error) send({ type: 'passwordStatus', error });
-    else sendSessions();
+    else sendState();
   };
-  if (msg.type === 'requestSessions') {
-    sendSessions();
+  if (msg.type === 'requestSecurity') {
+    sendState();
+  } else if (msg.type === 'beginTotp') {
+    if (typeof msg.password !== 'string') return;
+    void security.beginTotp(msg.password).then((result) => {
+      if ('error' in result) report(result.error);
+      else send({ type: 'totpSetup', ...result });
+    });
+  } else if (msg.type === 'enableTotp') {
+    if (typeof msg.code !== 'string') return;
+    const result = security.enableTotp(msg.code);
+    if (!Array.isArray(result)) return report(result.error);
+    sendState();
+    send({ type: 'totpRecoveryCodes', codes: result });
+  } else if (msg.type === 'disableTotp') {
+    if (typeof msg.password !== 'string') return;
+    void security.disableTotp(msg.password).then(report);
   } else if (msg.type === 'setPassword') {
     const { password, currentPassword } = msg;
     if (typeof password !== 'string' || typeof currentPassword !== 'string') return;
@@ -194,7 +221,7 @@ function handleSecurityMessage(
     void security.changePassword(currentPassword, password).then((error) => {
       if (error) report(error);
     });
-  } else {
+  } else if (msg.type === 'revokeSessions') {
     const { password, sessionId } = msg;
     if (typeof password !== 'string') return;
     if (sessionId !== undefined && (typeof sessionId !== 'string' || !sessionId)) return;
@@ -220,8 +247,11 @@ export function handleClientMessage(
   // Whoever reaches this function is logged in: the transport refuses the rest.
   if (
     msg.type === 'setPassword' ||
-    msg.type === 'requestSessions' ||
-    msg.type === 'revokeSessions'
+    msg.type === 'requestSecurity' ||
+    msg.type === 'revokeSessions' ||
+    msg.type === 'beginTotp' ||
+    msg.type === 'enableTotp' ||
+    msg.type === 'disableTotp'
   ) {
     if (ctx.security) handleSecurityMessage(msg, send, ctx.security);
     return;

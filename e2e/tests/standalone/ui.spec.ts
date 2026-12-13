@@ -11,6 +11,8 @@ import {
   expectOverlayCount,
   expectOverlayVisible,
 } from '../../helpers/office';
+import { E2E_PASSWORD } from '../../helpers/standalone';
+import { totpNow } from '../../helpers/totp';
 import { openSettingsModal, setSettings } from '../../helpers/webview';
 
 // The DebugView diagnostics block polls every 2s (see DebugView.tsx); allow a
@@ -34,6 +36,34 @@ test.describe('Standalone / UI', () => {
     await expect(page.getByText('(this one)')).toBeVisible();
     await page.getByRole('button', { name: 'Log out' }).click();
     await expect(page.getByLabel('Office password')).toBeVisible();
+  });
+
+  test('the Security dialog enrols TOTP and shows recovery codes @area:standalone', async ({
+    page,
+    standalone,
+  }) => {
+    void standalone;
+    await openSettingsModal(page);
+    await page.getByRole('button', { name: 'Security', exact: true }).click();
+    await page.getByLabel('Current password').fill(E2E_PASSWORD);
+    await page.getByRole('button', { name: 'Set up' }).click();
+    const secret = (await page.getByTestId('totp-secret').textContent())!;
+    await page.getByLabel('Code from the app').fill(totpNow(secret));
+    await page.getByRole('button', { name: 'Turn on' }).click();
+    await expect(page.getByRole('list', { name: 'Recovery codes' }).locator('li')).toHaveCount(10);
+
+    // Logging out, then back in: the password alone is no longer enough.
+    const recovery = (await page
+      .getByRole('list', { name: 'Recovery codes' })
+      .locator('li')
+      .first()
+      .textContent())!;
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await page.getByLabel('Office password').fill(E2E_PASSWORD);
+    await page.getByRole('button', { name: 'Enter' }).click();
+    await page.getByLabel('Code', { exact: true }).fill(recovery);
+    await page.getByRole('button', { name: 'Enter' }).click();
+    await expect(page.getByRole('button', { name: 'Settings', exact: true }).first()).toBeVisible();
   });
 
   test('closeAgent despawns the character @area:standalone', async ({ page, standalone }) => {

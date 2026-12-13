@@ -984,3 +984,11 @@ export const CHARACTER_CARD_WIDTH_PX = 196;
 export const CHARACTER_CARD_GAUGE_HEIGHT_PX = 4;
 /** Room between the card and the label panel under it (CSS px). */
 export const CHARACTER_CARD_GAP_PX = 4;
+
+// ── TOTP QR code ────────────────────────────────────────────
+/** A scanner needs dark on light, whatever the theme. */
+export const QR_DARK = '#000000';
+export const QR_LIGHT = '#ffffff';
+export const QR_MODULE_PX = 4;
+/** Light modules around the code, as the QR standard asks. */
+export const QR_QUIET_ZONE = 4;

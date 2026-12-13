@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
 import {
+  LOGIN_CODE_REQUIRED,
   LOGIN_PATH,
+  LOGIN_WRONG_CODE,
   SETUP_PATH,
   WS_CLOSE_LOCKED,
   WS_CLOSE_SETUP,
@@ -21,11 +23,20 @@ vi.mock('os', async () => {
 });
 
 const { SESSION_IDLE_MS, SESSION_MAX_AGE_MS } = await import('../src/constants.js');
+const { TOTP_STEP_MS } = await import('../src/constants.js');
+const { base32, enableTotp, totpCode } = await import('../src/totp.js');
 const { PixelAgentsServer } = await import('../src/server.js');
 const { AgentStateStore } = await import('../src/agentStateStore.js');
 const { createSetupCode, resetAuth } = await import('../src/passwordGate.js');
 
 const PASSWORD = 'correct horse battery';
+
+function fromBase32(text: string): Buffer {
+  const bits = [...text]
+    .map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0'))
+    .join('');
+  return Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
+}
 
 interface Client {
   socket: WebSocket;
@@ -212,8 +223,8 @@ describe('mandatory login', () => {
     if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
 
     const listed = () =>
-      me.messages.filter((m) => m.type === 'sessionList').at(-1)?.sessions as SessionInfo[];
-    send(me, { type: 'requestSessions' });
+      me.messages.filter((m) => m.type === 'securityState').at(-1)?.sessions as SessionInfo[];
+    send(me, { type: 'requestSecurity' });
     await vi.waitFor(() => expect(listed()).toHaveLength(3));
     const phoneId = listed().find((s) => s.device === 'Safari on iPhone')!.id;
 
@@ -255,6 +266,78 @@ describe('mandatory login', () => {
     aged({ lastSeenAt: 0 });
     // The poll closes a socket whose session ran out.
     expect(await member.closed).toBe(WS_CLOSE_LOCKED);
+  });
+
+  it('asks for a second factor once TOTP is on, and takes each code once', async () => {
+    const member = await open('/ws', await choosePassword());
+    const last = (type: string) => member.messages.filter((m) => m.type === type).at(-1);
+
+    send(member, { type: 'beginTotp', password: 'guess' });
+    await vi.waitFor(() => expect(last('passwordStatus')).toHaveProperty('error'));
+    send(member, { type: 'beginTotp', password: PASSWORD });
+    await vi.waitFor(() => expect(last('totpSetup')).toBeDefined());
+    const { uri } = last('totpSetup') as { uri: string };
+    const secret = fromBase32(new URL(uri).searchParams.get('secret')!);
+    const now = () => Math.floor(Date.now() / TOTP_STEP_MS);
+
+    // Nothing is on until a code proves the app has the secret.
+    send(member, { type: 'enableTotp', code: 'abcdef' });
+    expect((await login(PASSWORD)).status).toBe(200);
+    const enrolCode = totpCode(secret, now());
+    send(member, { type: 'enableTotp', code: enrolCode });
+    await vi.waitFor(() => expect(last('totpRecoveryCodes')).toBeDefined());
+    const codes = (last('totpRecoveryCodes') as { codes: string[] }).codes;
+    expect(last('securityState')).toMatchObject({ recoveryCodesLeft: codes.length });
+
+    const file = path.join(tmpBase, '.pixel-agents', 'totp');
+    for (const code of codes) expect(fs.readFileSync(file, 'utf-8')).not.toContain(code);
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+
+    const attempt = async (code?: string, password = PASSWORD) => {
+      const response = await post(LOGIN_PATH, { password, ...(code ? { code } : {}) });
+      return response.status === 200 ? 'in' : response.text();
+    };
+    expect(await attempt()).toBe(LOGIN_CODE_REQUIRED);
+    // Spent by the enrolment.
+    expect(await attempt(enrolCode)).toBe(LOGIN_WRONG_CODE);
+    const next = totpCode(secret, now() + 1);
+    expect(await attempt(next)).toBe('in');
+    expect(await attempt(next)).toBe(LOGIN_WRONG_CODE);
+    expect(await attempt(codes[0].toLowerCase())).toBe('in');
+    expect(await attempt(codes[0])).toBe(LOGIN_WRONG_CODE);
+
+    // A password change keeps the second factor.
+    const changed = 'a different password';
+    send(member, { type: 'setPassword', password: changed, currentPassword: PASSWORD });
+    await member.closed;
+    expect(await (await login(changed)).text()).toBe(LOGIN_CODE_REQUIRED);
+
+    // A damaged record stays on and matches nothing; a reset on the host drops it.
+    fs.writeFileSync(file, 'damaged');
+    expect(await attempt(codes[1], changed)).toBe(LOGIN_WRONG_CODE);
+    resetAuth();
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('counts wrong codes against the address, right password or not', async () => {
+    await choosePassword();
+    enableTotp(
+      Buffer.from('12345678901234567890'),
+      totpCode(Buffer.from('12345678901234567890'), Math.floor(Date.now() / TOTP_STEP_MS)),
+    );
+    const statuses: number[] = [];
+    for (let i = 0; i < LOGIN_MAX_ATTEMPTS + 1; i++) {
+      statuses.push((await post(LOGIN_PATH, { password: PASSWORD, code: 'wrong' })).status);
+    }
+    expect(statuses.at(-1)).toBe(429);
+  });
+
+  it('computes the RFC 6238 codes', () => {
+    const secret = Buffer.from('12345678901234567890');
+    expect(totpCode(secret, 1)).toBe('287082');
+    expect(totpCode(secret, Math.floor(1111111109 / 30))).toBe('081804');
+    expect(totpCode(secret, Math.floor(20000000000 / 30))).toBe('353130');
+    expect(base32(secret)).toBe('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
   });
 
   it('notices a reset on the host, without a restart', async () => {

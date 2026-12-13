@@ -35,7 +35,9 @@ export type ServerMessage =
   | WallTilesLoaded
   | CarpetTilesLoaded
   | PasswordStatus
-  | SessionList
+  | SecurityState
+  | TotpSetup
+  | TotpRecoveryCodes
   | SettingsLoaded
   | BypassPermissionsUpdated
   | HooksStatus
@@ -78,7 +80,10 @@ export type ClientMessage =
   | SaveLayout
   | SaveCharacterProfiles
   | SetPassword
-  | RequestSessions
+  | RequestSecurity
+  | BeginTotp
+  | EnableTotp
+  | DisableTotp
   | RevokeSessions
   | SetSoundEnabled
   | SetLastSeenVersion
@@ -403,8 +408,9 @@ export interface PasswordStatus {
   error?: string;
 }
 
-export interface SessionList {
-  type: 'sessionList';
+export interface SecurityState {
+  type: 'securityState';
+  recoveryCodesLeft?: number;
   sessions: SessionInfo[];
 }
 
@@ -415,6 +421,17 @@ export interface SessionInfo {
   createdAt: number;
   lastSeenAt: number;
   current: boolean;
+}
+
+export interface TotpSetup {
+  type: 'totpSetup';
+  secret: string;
+  uri: string;
+}
+
+export interface TotpRecoveryCodes {
+  type: 'totpRecoveryCodes';
+  codes: string[];
 }
 
 export interface SettingsLoaded {
@@ -826,8 +843,23 @@ export interface SetPassword {
   currentPassword: string;
 }
 
-export interface RequestSessions {
-  type: 'requestSessions';
+export interface RequestSecurity {
+  type: 'requestSecurity';
+}
+
+export interface BeginTotp {
+  type: 'beginTotp';
+  password: string;
+}
+
+export interface EnableTotp {
+  type: 'enableTotp';
+  code: string;
+}
+
+export interface DisableTotp {
+  type: 'disableTotp';
+  password: string;
 }
 
 export interface RevokeSessions {

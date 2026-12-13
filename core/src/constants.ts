@@ -36,6 +36,9 @@ export const TERMINAL_WS_PREFIX = '/terminal';
 
 /** POST `{ password }` here to get a session cookie. */
 export const LOGIN_PATH = '/api/login';
+/** 401 bodies of a login whose password was right but TOTP is on. */
+export const LOGIN_CODE_REQUIRED = 'code required';
+export const LOGIN_WRONG_CODE = 'wrong code';
 /** Socket close code: a password is set and this client has not given it. */
 export const WS_CLOSE_LOCKED = 4005;
 /** Choosing the first password with the setup code the CLI printed (standalone). */

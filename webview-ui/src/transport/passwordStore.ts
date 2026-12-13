@@ -9,6 +9,11 @@ export interface PasswordState {
   /** Sent by a standalone server; null (VS Code) hides the Security dialog. */
   status: { error?: string } | null;
   sessions: SessionInfo[];
+  /** Undefined = TOTP is off. */
+  recoveryCodesLeft?: number;
+  /** An enrolment under way, and the recovery codes it ended with. */
+  totpSetup?: { secret: string; uri: string };
+  recoveryCodes?: string[];
 }
 
 let state: PasswordState = { locked: null, status: null, sessions: [] };
@@ -24,8 +29,19 @@ export const setLocked = (locked: 'login' | 'setup'): void => update({ locked })
 export const setPasswordStatus = (status: NonNullable<PasswordState['status']>): void =>
   update({ status });
 
-/** A list also means the last action went through: its error is over. */
-export const setSessions = (sessions: SessionInfo[]): void => update({ sessions, status: {} });
+/** A state also means the last action went through: its error is over. */
+export const setSecurityState = (sessions: SessionInfo[], recoveryCodesLeft?: number): void =>
+  update({ sessions, recoveryCodesLeft, status: {} });
+
+export const setTotpSetup = (totpSetup: NonNullable<PasswordState['totpSetup']>): void =>
+  update({ totpSetup, status: {} });
+
+export const setRecoveryCodes = (recoveryCodes: string[]): void =>
+  update({ totpSetup: undefined, recoveryCodes });
+
+/** The secrets leave the page with the dialog. */
+export const forgetTotpSecrets = (): void =>
+  update({ totpSetup: undefined, recoveryCodes: undefined });
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);

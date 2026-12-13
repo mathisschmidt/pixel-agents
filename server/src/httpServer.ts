@@ -3,6 +3,7 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
+import * as os from 'os';
 
 import {
   LOGIN_PATH,
@@ -174,12 +175,14 @@ function registerAuthRoutes(
   passwords: PasswordGate,
   allowedHostnames: ReadonlySet<string>,
 ): void {
-  const body = (...fields: string[]) => ({
+  const body = (required: string[], optional: string[] = []) => ({
     schema: {
       body: {
         type: 'object',
-        properties: Object.fromEntries(fields.map((f) => [f, { type: 'string' }])),
-        required: fields,
+        properties: Object.fromEntries(
+          [...required, ...optional].map((f) => [f, { type: 'string' }]),
+        ),
+        required,
       },
     },
   });
@@ -204,23 +207,25 @@ function registerAuthRoutes(
     return reply.send('ok');
   };
 
-  app.post<{ Body: { password: string } }>(
+  app.post<{ Body: { password: string; code?: string } }>(
     LOGIN_PATH,
-    { ...body('password'), preHandler },
+    { ...body(['password'], ['code']), preHandler },
     async (request, reply) => {
       const result = await passwords.login(
         request.ip,
         request.body.password,
         request.headers['user-agent'],
+        request.body.code,
       );
       if (result === 'limited') return reply.code(429).send('too many attempts');
       if (result === 'wrong') return reply.code(401).send('wrong password');
+      if (typeof result === 'string') return reply.code(401).send(result);
       return sendSession(request, reply, result.session);
     },
   );
   app.post<{ Body: { code: string; password: string } }>(
     SETUP_PATH,
-    { ...body('code', 'password'), preHandler },
+    { ...body(['code', 'password']), preHandler },
     async (request, reply) => {
       const { code, password } = request.body;
       const result = await passwords.setup(
@@ -419,7 +424,27 @@ function registerWebSocketRoute(
 
 /** What the Security dialog of one logged-in client may do. */
 function sessionSecurity(passwords: PasswordGate, own: string, address: string): SecurityControls {
+  // The secret this client is enrolling, until a code proves it.
+  let enrolling: Buffer | undefined;
   return {
+    beginTotp: async (password) => {
+      const secret = await passwords.beginTotp(address, password);
+      if ('error' in secret) return secret;
+      enrolling = secret.bytes;
+      const label = encodeURIComponent(`Pixel Agents:${os.hostname()}`);
+      return {
+        secret: secret.text,
+        uri: `otpauth://totp/${label}?secret=${secret.text}&issuer=Pixel%20Agents`,
+      };
+    },
+    enableTotp: (code) => {
+      if (!enrolling) return { error: 'Start the setup again.' };
+      const result = passwords.enableTotp(enrolling, code);
+      if (Array.isArray(result)) enrolling = undefined;
+      return result;
+    },
+    disableTotp: (password) => passwords.disableTotp(address, password),
+    recoveryCodesLeft: () => passwords.recoveryCodesLeft(),
     changePassword: (current, next) => passwords.change(address, current, next),
     revoke: (password, id) => passwords.revoke(address, own, password, id),
     sessions: () =>

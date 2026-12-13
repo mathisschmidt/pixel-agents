@@ -16,6 +16,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import { promisify } from 'util';
 
+import { LOGIN_CODE_REQUIRED, LOGIN_WRONG_CODE } from '../../core/src/constants.js';
 import {
   LOGIN_MAX_ATTEMPTS,
   LOGIN_WINDOW_MS,
@@ -24,7 +25,6 @@ import {
   PASSWORD_MIN_LENGTH,
   PASSWORD_POLL_INTERVAL_MS,
   SESSION_COOKIE_NAME,
-  SETUP_CODE_ALPHABET,
   SETUP_CODE_FILE_NAME,
   SETUP_CODE_LENGTH,
   SETUP_CODE_TTL_MS,
@@ -40,6 +40,8 @@ import {
   touchSession,
   writeSecretFile,
 } from './sessionStore.js';
+import { enableTotp, forgetTotp, newTotpSecret, spendTotpCode, totpRecoveryLeft } from './totp.js';
+import { hashCode, randomCode } from './typedCode.js';
 import { timingSafeStringEqual } from './wsAuth.js';
 
 const scrypt = promisify<string, Buffer, number, Buffer>(crypto.scrypt);
@@ -54,26 +56,15 @@ interface PasswordRecord {
 const passwordFile = () => authFile(PASSWORD_FILE_NAME);
 const setupCodeFile = () => authFile(SETUP_CODE_FILE_NAME);
 
-/** Case, spaces and dashes don't matter when the code is typed. */
-function hashSetupCode(code: string): string {
-  return crypto
-    .createHash('sha256')
-    .update(code.toUpperCase().replace(/[\s-]/g, ''))
-    .digest('base64');
-}
-
 /** Mint the one-time code that lets its holder choose the password, replacing
  *  any earlier one. Only its hash is stored. */
 export function createSetupCode(): string {
-  const code = Array.from(
-    { length: SETUP_CODE_LENGTH },
-    () => SETUP_CODE_ALPHABET[crypto.randomInt(SETUP_CODE_ALPHABET.length)],
-  ).join('');
+  const code = randomCode(SETUP_CODE_LENGTH);
   writeSecretFile(
     setupCodeFile(),
-    JSON.stringify({ hash: hashSetupCode(code), expiresAt: Date.now() + SETUP_CODE_TTL_MS }),
+    JSON.stringify({ hash: hashCode(code), expiresAt: Date.now() + SETUP_CODE_TTL_MS }),
   );
-  return code.replace(/(.{4})(?=.)/g, '$1-');
+  return code;
 }
 
 function checkSetupCode(code: string): 'ok' | 'wrong' | 'expired' {
@@ -83,7 +74,7 @@ function checkSetupCode(code: string): 'ok' | 'wrong' | 'expired' {
       expiresAt?: number;
     };
     if (!record.hash || !(Number(record.expiresAt) > Date.now())) return 'expired';
-    return timingSafeStringEqual(hashSetupCode(code), record.hash) ? 'ok' : 'wrong';
+    return timingSafeStringEqual(hashCode(code), record.hash) ? 'ok' : 'wrong';
   } catch {
     return 'expired';
   }
@@ -112,6 +103,7 @@ export function resetAuth(): void {
   fs.rmSync(passwordFile(), { force: true });
   fs.rmSync(setupCodeFile(), { force: true });
   forgetSessions();
+  forgetTotp();
 }
 
 export function passwordIsSet(): boolean {
@@ -204,9 +196,47 @@ export class PasswordGate {
     return null;
   }
 
+  recoveryCodesLeft(): number | undefined {
+    return totpRecoveryLeft();
+  }
+
+  /** A secret to enrol, for a client who proves the password. */
+  async beginTotp(
+    address: string,
+    password: string,
+  ): Promise<{ bytes: Buffer; text: string } | { error: string }> {
+    const error = await this.refusal(address, password);
+    return error ? { error } : newTotpSecret();
+  }
+
+  /** The recovery codes to show once, or why TOTP stayed off. */
+  enableTotp(secret: Buffer, code: string): string[] | { error: string } {
+    try {
+      return enableTotp(secret, code) ?? { error: 'Wrong code.' };
+    } catch (err) {
+      console.error(`[Pixel Agents] Could not save the TOTP record: ${String(err)}`);
+      return { error: 'Could not turn it on (see the server log).' };
+    }
+  }
+
+  async disableTotp(address: string, password: string): Promise<string | null> {
+    const refused = await this.refusal(address, password);
+    if (refused) return refused;
+    try {
+      forgetTotp();
+    } catch (err) {
+      console.error(`[Pixel Agents] Could not remove the TOTP record: ${String(err)}`);
+      return 'Could not turn it off (see the server log).';
+    }
+    return null;
+  }
+
   private async refusal(address: string, password: string): Promise<string | null> {
     const proof = await this.verify(address, password);
-    if (typeof proof === 'object') return null;
+    if (typeof proof === 'object') {
+      this.attempts.delete(address);
+      return null;
+    }
     return proof === 'limited' ? 'Too many attempts. Wait a minute.' : 'Wrong current password.';
   }
 
@@ -225,6 +255,8 @@ export class PasswordGate {
     if (verdict !== 'ok') return verdict;
     // Spent before the slow hash, so a second request can't use it too.
     fs.rmSync(setupCodeFile(), { force: true });
+    // A second factor left behind by a hand-deleted password is not this one's.
+    forgetTotp();
     if (await this.set(password)) return 'expired';
     const record = readRecord();
     return record ? { session: createSession(record.secret, address, userAgent) } : 'expired';
@@ -255,18 +287,22 @@ export class PasswordGate {
     if (!record?.hash || password.length > PASSWORD_MAX_LENGTH) return 'wrong';
     const hash = await scrypt(password, Buffer.from(record.salt, 'base64'), HASH_BYTES);
     if (!timingSafeStringEqual(hash.toString('base64'), record.hash)) return 'wrong';
-    this.attempts.delete(address);
     return { version: record.secret };
   }
 
-  /** A login: the Set-Cookie value's session, or why not. */
+  /** A login: the Set-Cookie value's session, or why not. The attempts of an
+   *  address are forgotten only once every factor passed. */
   async login(
     address: string,
     password: string,
     userAgent = '',
-  ): Promise<{ session: string } | 'wrong' | 'limited'> {
+    code = '',
+  ): Promise<{ session: string } | 'wrong' | 'limited' | 'code required' | 'wrong code'> {
     const proof = await this.verify(address, password);
     if (typeof proof !== 'object') return proof;
+    if (totpRecoveryLeft() !== undefined && !code) return LOGIN_CODE_REQUIRED;
+    if (!spendTotpCode(code)) return LOGIN_WRONG_CODE;
+    this.attempts.delete(address);
     return { session: createSession(proof.version, address, userAgent) };
   }
 

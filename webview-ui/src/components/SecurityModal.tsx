@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 
 import { timeAgo } from '../conversations/timeAgo.js';
 import { transport } from '../transport/index.js';
-import { usePassword } from '../transport/passwordStore.js';
+import { forgetTotpSecrets, usePassword } from '../transport/passwordStore.js';
+import { TotpSection } from './TotpSection.js';
 import { Button } from './ui/Button.js';
 import { Modal } from './ui/Modal.js';
 import { PixelText } from './ui/PixelText.js';
@@ -22,10 +23,11 @@ export function SecurityModal({ isOpen, onClose }: { isOpen: boolean; onClose: (
   const [draft, setDraft] = useState('');
 
   useEffect(() => {
-    if (isOpen) transport.send({ type: 'requestSessions' });
+    if (isOpen) transport.send({ type: 'requestSecurity' });
     else {
       setPassword('');
       setDraft('');
+      forgetTotpSecrets();
     }
   }, [isOpen]);
 
@@ -79,6 +81,8 @@ export function SecurityModal({ isOpen, onClose }: { isOpen: boolean; onClose: (
             </Button>
           </div>
         </form>
+
+        <TotpSection password={password} onUsed={() => setPassword('')} />
 
         <div className="flex flex-col gap-4">
           <span className="text-sm text-accent-bright">Sessions</span>

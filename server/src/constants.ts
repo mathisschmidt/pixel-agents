@@ -187,9 +187,17 @@ export const DIRECTORY_WRITE_FAILED_REASON =
 export const PASSWORD_FILE_NAME = 'password';
 export const SETUP_CODE_FILE_NAME = 'setup-code';
 export const SETUP_CODE_LENGTH = 12;
-/** No 0/O or 1/I: the code is read off a terminal and typed. */
-export const SETUP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** No 0/O or 1/I: these codes are read and typed (setup, recovery). */
+export const TYPED_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const SETUP_CODE_TTL_MS = 15 * 60_000;
+export const TOTP_FILE_NAME = 'totp';
+export const TOTP_SECRET_BYTES = 20;
+export const TOTP_DIGITS = 6;
+export const TOTP_STEP_MS = 30_000;
+/** Steps accepted either side of now, for a clock that is off. */
+export const TOTP_WINDOW_STEPS = 1;
+export const TOTP_RECOVERY_CODE_COUNT = 10;
+export const TOTP_RECOVERY_CODE_LENGTH = 10;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 256;
 export const SESSION_COOKIE_NAME = 'pixel_agents_session';

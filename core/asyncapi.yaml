@@ -113,7 +113,9 @@ components:
         - $ref: '#/components/schemas/CarpetTilesLoaded'
         # Settings & config
         - $ref: '#/components/schemas/PasswordStatus'
-        - $ref: '#/components/schemas/SessionList'
+        - $ref: '#/components/schemas/SecurityState'
+        - $ref: '#/components/schemas/TotpSetup'
+        - $ref: '#/components/schemas/TotpRecoveryCodes'
         - $ref: '#/components/schemas/SettingsLoaded'
         - $ref: '#/components/schemas/BypassPermissionsUpdated'
         - $ref: '#/components/schemas/HooksStatus'
@@ -167,7 +169,10 @@ components:
         - $ref: '#/components/schemas/SaveLayout'
         - $ref: '#/components/schemas/SaveCharacterProfiles'
         - $ref: '#/components/schemas/SetPassword'
-        - $ref: '#/components/schemas/RequestSessions'
+        - $ref: '#/components/schemas/RequestSecurity'
+        - $ref: '#/components/schemas/BeginTotp'
+        - $ref: '#/components/schemas/EnableTotp'
+        - $ref: '#/components/schemas/DisableTotp'
         - $ref: '#/components/schemas/RevokeSessions'
         - $ref: '#/components/schemas/SetSoundEnabled'
         - $ref: '#/components/schemas/SetLastSeenVersion'
@@ -1502,16 +1507,52 @@ components:
         error:
           type: string
 
-    SessionList:
+    TotpSetup:
       description: >-
-        The logged-in sessions, most recently used first. Answers requestSessions
-        and a revokeSessions that succeeded.
+        The secret to add to an authenticator app, not yet in force (answers
+        beginTotp).
+      type: object
+      additionalProperties: false
+      required: [type, secret, uri]
+      properties:
+        type:
+          const: totpSetup
+        secret:
+          description: Base32.
+          type: string
+        uri:
+          description: The otpauth URI, for a QR code.
+          type: string
+
+    TotpRecoveryCodes:
+      description: >-
+        TOTP is now on. These one-time codes are sent this once; only their
+        hashes are kept.
+      type: object
+      additionalProperties: false
+      required: [type, codes]
+      properties:
+        type:
+          const: totpRecoveryCodes
+        codes:
+          type: array
+          items:
+            type: string
+
+    SecurityState:
+      description: >-
+        What the Security dialog shows: the logged-in sessions, most recently
+        used first, and TOTP. Answers requestSecurity and every change that
+        succeeded.
       type: object
       additionalProperties: false
       required: [type, sessions]
       properties:
         type:
-          const: sessionList
+          const: securityState
+        recoveryCodesLeft:
+          description: Unused TOTP recovery codes. Absent = TOTP is off.
+          type: number
         sessions:
           type: array
           items:
@@ -1700,13 +1741,45 @@ components:
         currentPassword:
           type: string
 
-    RequestSessions:
+    RequestSecurity:
       type: object
       additionalProperties: false
       required: [type]
       properties:
         type:
-          const: requestSessions
+          const: requestSecurity
+
+    BeginTotp:
+      description: Start TOTP enrolment. The password is proved again.
+      type: object
+      additionalProperties: false
+      required: [type, password]
+      properties:
+        type:
+          const: beginTotp
+        password:
+          type: string
+
+    EnableTotp:
+      description: A code from the app that was given this client's totpSetup secret.
+      type: object
+      additionalProperties: false
+      required: [type, code]
+      properties:
+        type:
+          const: enableTotp
+        code:
+          type: string
+
+    DisableTotp:
+      type: object
+      additionalProperties: false
+      required: [type, password]
+      properties:
+        type:
+          const: disableTotp
+        password:
+          type: string
 
     RevokeSessions:
       description: >-

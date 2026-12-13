@@ -36,7 +36,12 @@ import { handleSkillMessage } from '../skills/skillStore.js';
 import { handleTaskMessage } from '../taskBoard/taskStore.js';
 import { transport } from '../transport/index.js';
 import { onReconnect } from '../transport/onReconnect.js';
-import { setPasswordStatus, setSessions } from '../transport/passwordStore.js';
+import {
+  setPasswordStatus,
+  setRecoveryCodes,
+  setSecurityState,
+  setTotpSetup,
+} from '../transport/passwordStore.js';
 import { handleUsageMessage } from '../usage/usageStore.js';
 
 /**
@@ -377,8 +382,14 @@ export function useExtensionMessages(
         return;
       }
 
-      if (msg.type === 'sessionList') {
-        setSessions(msg.sessions);
+      if (msg.type === 'securityState') {
+        setSecurityState(msg.sessions, msg.recoveryCodesLeft);
+        return;
+      } else if (msg.type === 'totpSetup') {
+        setTotpSetup(msg);
+        return;
+      } else if (msg.type === 'totpRecoveryCodes') {
+        setRecoveryCodes(msg.codes);
         return;
       } else if (msg.type === 'passwordStatus') {
         setPasswordStatus(msg);
