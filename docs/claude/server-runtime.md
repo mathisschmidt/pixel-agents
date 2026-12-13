@@ -36,7 +36,7 @@ Two extracted classes that replaced ad-hoc module state. `SessionRouter` owns `s
 
 ### HTTP + WebSocket Server
 
-Fastify v5 with `@fastify/cors`, `@fastify/websocket`, and (in standalone) `@fastify/static`:
+Fastify v5 with `@fastify/websocket` and (in standalone) `@fastify/static`:
 
 | Method | Path                                                      | Purpose                                                |
 | ------ | --------------------------------------------------------- | ------------------------------------------------------ |
