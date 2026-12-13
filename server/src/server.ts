@@ -83,6 +83,8 @@ export class PixelAgentsServer {
     packageRoot?: string;
     /** Extra allowed Host names (standalone; see wsAuth.privilegedHostnames). */
     allowedHosts?: readonly string[];
+    /** --tls-cert / --tls-key, read (standalone). */
+    tls?: { cert: Buffer; key: Buffer };
   }): Promise<ServerConfig> {
     const embedded = options?.embedded ?? true;
     const wantsSpa = !embedded;
@@ -95,6 +97,7 @@ export class PixelAgentsServer {
           allowedHosts: normalizedAllowedHosts(options?.allowedHosts ?? []),
           dataDir: dataDir(),
           provider: launchProvider().id,
+          ...(options?.tls ? { tls: true } : {}),
         };
 
     // Capability-based reuse: an embedded (VS Code) caller only reuses another
@@ -123,7 +126,7 @@ export class PixelAgentsServer {
     const token = crypto.randomUUID();
     const store = options?.store;
 
-    const { app, port } = await createHttpServer({
+    const { app, port, localPort } = await createHttpServer({
       embedded,
       host,
       port: options?.port,
@@ -140,11 +143,14 @@ export class PixelAgentsServer {
       mcp: options?.mcp,
       packageRoot: options?.packageRoot,
       allowedHosts: standalone?.allowedHosts,
+      tls: options?.tls,
     });
 
     this.app = app;
     this.config = {
-      port,
+      // Where the host's scripts post; browsers use webPort when that differs.
+      port: localPort ?? port,
+      ...(localPort === undefined ? {} : { webPort: port }),
       pid: process.pid,
       token,
       startedAt: Date.now(),
@@ -162,7 +168,7 @@ export class PixelAgentsServer {
     // entry (new hook scripts fan out to every entry here).
     this.writeServerJson(this.config);
     this.writeRegistryEntry(this.config);
-    console.log(`[Pixel Agents] Server: listening on 127.0.0.1:${port}`);
+    console.log(`[Pixel Agents] Server: listening on ${host}:${port}`);
 
     return this.config;
   }

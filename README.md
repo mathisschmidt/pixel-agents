@@ -98,7 +98,7 @@ The office always asks for a password. On the first start the terminal prints a 
 
 Change it in **Settings → Security**, which also lists the logged-in sessions and revokes them. There you can also turn on two-step login (TOTP): a login then asks for a code from an authenticator app, or one of the recovery codes shown once. You can also add passkeys, which log in on their own; they need HTTPS, or the office opened at `http://localhost:<port>` (not `127.0.0.1`). Forgotten, or the setup code expired: run `pixel-agents --reset-auth` on the computer running the office (no restart needed); it prints a new setup code.
 
-Whoever gets in has a shell on that computer. Plain HTTP on a LAN sends the password **unencrypted**; use HTTPS (as below).
+Whoever gets in has a shell on that computer. Another machine can only log in over HTTPS: either give the office a certificate (`pixel-agents --host 0.0.0.0 --allowed-host <name> --tls-cert cert.pem --tls-key key.pem`; restart it when the certificate is renewed), or keep it on `127.0.0.1` behind a TLS proxy on the same computer (as below). The proxy must set `X-Forwarded-Proto` and `X-Forwarded-For`, as Tailscale Serve and cloudflared do (nginx needs `proxy_set_header` for both, and `Host`). The Security dialog lists the recent login attempts.
 
 ### On your phone, via Tailscale
 

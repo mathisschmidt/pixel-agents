@@ -151,7 +151,6 @@ async function buildCli() {
       'fastify',
       '@fastify/websocket',
       '@fastify/static',
-      '@fastify/cors',
       // Native PTY modules: they ship platform-specific .node binaries that
       // cannot be bundled, and they're OPTIONAL -- esbuild must not fail the
       // build when they're absent, and the runtime require() must be left

@@ -230,6 +230,11 @@ describe('mandatory login', () => {
       me.messages.filter((m) => m.type === 'securityState').at(-1)?.sessions as SessionInfo[];
     send(me, { type: 'requestSecurity' });
     await vi.waitFor(() => expect(listed()).toHaveLength(3));
+    expect(received(me, 'securityState')?.logins).toMatchObject([
+      { what: 'logged in', ok: true },
+      { what: 'logged in', ok: true },
+      { what: 'first setup', ok: true },
+    ]);
     const phoneId = listed().find((s) => s.device === 'Safari on iPhone')!.id;
 
     send(me, { type: 'revokeSessions', password: 'guess', sessionId: phoneId });

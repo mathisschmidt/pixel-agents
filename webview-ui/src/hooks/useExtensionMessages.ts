@@ -384,7 +384,7 @@ export function useExtensionMessages(
       }
 
       if (msg.type === 'securityState') {
-        setSecurityState(msg.sessions, msg.passkeys, msg.recoveryCodesLeft);
+        setSecurityState(msg.sessions, msg.passkeys, msg.logins, msg.recoveryCodesLeft);
         return;
       } else if (msg.type === 'passkeyOptions') {
         void createPasskey(msg.options);

@@ -414,9 +414,18 @@ export interface PasswordStatus {
 
 export interface SecurityState {
   type: 'securityState';
+  logins: LoginRecord[];
   passkeys: PasskeyInfo[];
   recoveryCodesLeft?: number;
   sessions: SessionInfo[];
+}
+
+export interface LoginRecord {
+  at: number;
+  ip: string;
+  device: string;
+  ok: boolean;
+  what: string;
 }
 
 export interface PasskeyInfo {

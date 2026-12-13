@@ -450,3 +450,14 @@ describe('dist/cli.js entry-point guard', () => {
     }
   });
 });
+
+describe('parseArgs TLS', () => {
+  it('takes the certificate and key together or not at all', () => {
+    expect(parseArgs(['--tls-cert', 'c.pem', '--tls-key', 'k.pem'])).toMatchObject({
+      tlsCert: path.resolve('c.pem'),
+      tlsKey: path.resolve('k.pem'),
+    });
+    expect(() => parseArgs(['--tls-cert', 'c.pem'])).toThrow(CliArgsError);
+    expect(() => parseArgs(['--tls-key'])).toThrow(CliArgsError);
+  });
+});

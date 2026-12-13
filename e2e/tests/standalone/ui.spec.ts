@@ -38,6 +38,22 @@ test.describe('Standalone / UI', () => {
     await expect(page.getByLabel('Office password')).toBeVisible();
   });
 
+  test('the page runs under its security policy and lists recent logins @area:standalone', async ({
+    page,
+    standalone,
+  }) => {
+    void standalone;
+    const violations: string[] = [];
+    page.on('console', (message) => {
+      if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
+    });
+    await page.reload();
+    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Security', exact: true }).click();
+    await expect(page.getByRole('list', { name: 'Recent logins' })).toContainText('first setup');
+    expect(violations).toEqual([]);
+  });
+
   test('the Security dialog enrols TOTP and shows recovery codes @area:standalone', async ({
     page,
     standalone,

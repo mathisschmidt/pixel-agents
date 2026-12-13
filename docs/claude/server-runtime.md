@@ -56,6 +56,9 @@ Messages over `/ws` launch shells and rewrite persisted state, so a standalone c
 - **Sockets** (`/ws`, `/terminal/:agentId`): same-origin Origin (a missing one passes), an allowed `Host` (loopback, a specific `--host`, or `--allowed-host`: defence against DNS rebinding) and a session cookie. Otherwise `/ws` is closed with `WS_CLOSE_LOCKED` (log in) or `WS_CLOSE_SETUP` (no password yet) before anything is sent, and the SPA renders only that screen. Embedded (VS Code) requires the Bearer token instead.
 - **Machine-to-machine routes** (hooks, usage, tasks): the Bearer token from `server.json`, and in standalone only from a process on this machine (`wsAuth.isDirectLocalRequest`: loopback peer and Host, no proxy headers). The token opens no socket.
 - The static SPA and `/api/health` stay open.
+- **HTTPS** (`--tls-cert` / `--tls-key`): the web port speaks TLS, and a second plain listener on an ephemeral `127.0.0.1` port serves only health and the machine-to-machine routes, so hook and task scripts need no TLS. `server.json` then holds that port, with `webPort` for the browser's.
+- **Setup, login and passkey** routes answer 426 to plain HTTP unless it never crossed a network (`wsAuth.isSameMachineRequest`); a proxy on loopback is believed about `X-Forwarded-Proto` and `-For` (Fastify `trustProxy: 'loopback'`), which also makes the session cookie `Secure`.
+- **Hardening** (standalone): CSP, anti-framing, nosniff, `Referrer-Policy` on every response (`SECURITY_HEADERS`; a new outside resource in the webview needs a CSP entry), HSTS over HTTPS, non-GET requests from another Origin refused, no CORS, 64 KB bodies, 16 MB socket messages, 30 s to send a request.
 - A second standalone launch reuses a running server only when its access matches (`ServerConfig.standalone`: terminal on/off, bind host, allowed hosts).
 
 ### Password (standalone, mandatory)
@@ -66,12 +69,12 @@ Messages over `/ws` launch shells and rewrite persisted state, so a standalone c
 - Change: Settings, with the current password (8 to 256 characters). Every session ends, the changer's included.
 - Recovery: `pixel-agents --reset-auth` on the host forgets the password and prints a new code; a running server notices within a second. There is no network reset.
 - Stored as a salted scrypt hash, mode 0600; an unreadable or damaged file locks everyone out until a reset.
-- Sessions are server side (`sessionStore.ts`, `~/.pixel-agents/sessions`, 0600): the `HttpOnly`, `SameSite=Strict` cookie is a random token, only its SHA-256 is stored, with device (User-Agent), IP (the peer: a proxy's own behind one), created and last seen. They end 30 days after login or after 7 days unused, survive restarts, and all end when the password changes.
+- Sessions are server side (`sessionStore.ts`, `~/.pixel-agents/sessions`, 0600): the `HttpOnly`, `SameSite=Strict` cookie is a random token, only its SHA-256 is stored, with device (User-Agent), IP (behind a loopback proxy, the last `X-Forwarded-For` entry), created and last seen. They end 30 days after login or after 7 days unused, survive restarts, and all end when the password changes.
 - Settings → Security lists them; revoking one or all others asks for the password again (logging yourself out doesn't). A revoked or expired session's sockets close within a second (`PasswordGate.onCheck`).
 - TOTP (`totp.ts`, `~/.pixel-agents/totp`, 0600, optional): RFC 6238, one step either side, a step never accepted twice; 10 hashed one-time recovery codes. A login with the right password answers 401 `code required` until `code` is sent; the address's attempts are forgotten only after both factors. Enrolling and turning off ask for the password; a password change keeps it, `--reset-auth` drops it. A damaged record stays on and matches nothing.
 - Passkeys (`passkeys.ts`, `~/.pixel-agents/passkeys`, 0600, optional): WebAuthn with user verification and a discoverable credential, a full login by itself (no password, no TOTP). `POST /api/passkey/options` gives a single-use challenge (5 minutes, names no credential), `POST /api/passkey/login` trades the signed one for a session. The RP ID is the request's `Host`, which must be an allowed one; browsers allow none on an IP address, so plain `127.0.0.1` has no passkeys (use `localhost` or HTTPS). Adding and removing ask for the password. A password change keeps them, setup and `--reset-auth` drop them. Removing one doesn't end the sessions it opened (revoke those in the list).
-- Login and setup allow 5 attempts per minute per peer address. Behind a reverse proxy every visitor shares one address, so a guesser can delay others' logins.
-- **Plain HTTP on a LAN sends the password and the session cookie unencrypted.** Put TLS in front (e.g. Tailscale Serve).
+- Login and setup allow 5 attempts per minute per client address, and each window used up doubles the wait (up to an hour; forgotten after a quiet day or a success).
+- Attempts are logged in `~/.pixel-agents/login-log` (`loginLog.ts`, 0600, the last 50 successes and 50 failures; rate-limited ones are not written) and shown in Settings → Security.
 
 The **hooks preference is persisted only after the install/uninstall settled and the on-disk result agrees** — writing it first strands the user when an uninstall fails: entries still firing, but a persisted hooks-off makes the next startup skip the consent/install path entirely.
 
@@ -89,7 +92,7 @@ Per-agent runtime data: provider reference, session key, transcript-fallback fie
 
 ```
 ~/.pixel-agents/
-  (all of these but hooks/, server.json, servers/, password, totp, passkeys, sessions, setup-code and pty-host/ follow the data folder: `--data-dir` / PIXEL_AGENTS_DATA_DIR, server/src/dataDir.ts)
+  (all of these but hooks/, server.json, servers/, password, totp, passkeys, sessions, login-log, setup-code and pty-host/ follow the data folder: `--data-dir` / PIXEL_AGENTS_DATA_DIR, server/src/dataDir.ts)
   config.json              { vscode, standalone, externalAssetDirectories, hooksConsent, hooksEnabled (both per-provider), directories (name, path, characterOrder: never characters), recentCharacters, charactersMadeGlobal }
   vscode-state.json        { agents, seats, cardOrder }
   standalone-state.json    { agents, seats, cardOrder }
@@ -101,6 +104,7 @@ Per-agent runtime data: provider reference, session key, transcript-fallback fie
   totp                     { secret, lastStep, recovery: hashes } — only while TOTP is on (0600, not in the data folder)
   passkeys                 Passkey[]: public keys, only while one is added (0600, not in the data folder)
   sessions                 SessionRecord[]: hashed session ids (0600, not in the data folder)
+  login-log                LoginRecord[]: recent login attempts (0600, not in the data folder)
   setup-code               { hash, expiresAt } — a pending first setup (0600, not in the data folder)
   usage-limits.json        { [providerId]: { fiveHour?, sevenDay?, updatedAt } } — last plan-usage report (usage bars)
   tasks.json               Task[] — the task board (shared across surfaces; absent = empty)

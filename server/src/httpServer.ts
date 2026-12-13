@@ -1,8 +1,8 @@
-import fastifyCors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
+import type { AddressInfo } from 'net';
 import * as os from 'os';
 
 import {
@@ -25,15 +25,20 @@ import type {
 import { handleClientMessage } from './clientMessageHandler.js';
 import {
   HOOK_API_PREFIX,
+  HSTS_HEADER_VALUE,
+  HTTP_REQUEST_TIMEOUT_MS,
   MAX_HOOK_BODY_SIZE,
+  SECURITY_HEADERS,
   SESSION_COOKIE_NAME,
   SESSION_MAX_AGE_MS,
   TASKS_API_PATH,
   USAGE_API_PREFIX,
   WS_CLOSE_FORBIDDEN_ORIGIN,
   WS_CLOSE_UNAUTHORIZED,
+  WS_MAX_MESSAGE_BYTES,
 } from './constants.js';
 import { applyReportedContext } from './contextUsage.js';
+import { recentLogins } from './loginLog.js';
 import type { McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
 import { addPasskey, registrationOptions, type RelyingParty, relyingParty } from './passkeys.js';
@@ -51,6 +56,7 @@ import {
   hostAllowed,
   isAllowedWebSocketOrigin,
   isDirectLocalRequest,
+  isSameMachineRequest,
   privilegedHostnames,
 } from './wsAuth.js';
 
@@ -92,12 +98,16 @@ export interface HttpServerOptions {
    *  standalone browser may arrive under -- e.g. a reverse proxy's
    *  public name. See wsAuth.privilegedHostnames. */
   allowedHosts?: readonly string[];
+  /** --tls-cert / --tls-key, read (standalone). */
+  tls?: { cert: Buffer; key: Buffer };
 }
 
 /** Result of createHttpServer(). */
 export interface HttpServerHandle {
   app: FastifyInstance;
   port: number;
+  /** With TLS: the plain HTTP port on 127.0.0.1 the host's scripts post to. */
+  localPort?: number;
 }
 
 const startTime = Date.now();
@@ -109,13 +119,20 @@ const startTime = Date.now();
  * framework-agnostic. If Fastify is ever replaced, only this file changes.
  */
 export async function createHttpServer(options: HttpServerOptions): Promise<HttpServerHandle> {
+  // With TLS, the second listener (below) closes with the server.
+  let local: FastifyInstance | undefined;
   const app = Fastify({
     logger: !options.embedded,
     bodyLimit: MAX_HOOK_BODY_SIZE,
-  });
+    requestTimeout: HTTP_REQUEST_TIMEOUT_MS,
+    // X-Forwarded-For/-Proto count only from a proxy on this machine.
+    trustProxy: 'loopback',
+    ...(options.tls ? { https: options.tls } : {}),
+  }) as FastifyInstance;
 
-  await app.register(fastifyCors, { origin: true });
-  await app.register(fastifyWebsocket);
+  if (!options.embedded) registerHardening(app);
+  app.addHook('onClose', async () => local?.close());
+  await app.register(fastifyWebsocket, { options: { maxPayload: WS_MAX_MESSAGE_BYTES } });
 
   // Static SPA serving (standalone mode only)
   if (!options.embedded && options.staticDir) {
@@ -158,7 +175,27 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   const address = app.server.address();
   const port = typeof address === 'object' ? (address?.port ?? 0) : 0;
 
-  return { app, port };
+  if (!options.tls) return { app, port };
+  // The hook and task scripts speak plain HTTP to 127.0.0.1: a listener for them alone.
+  local = Fastify({ bodyLimit: MAX_HOOK_BODY_SIZE });
+  registerHealthRoute(local);
+  registerHookRoute(local, options);
+  registerUsageRoute(local, options);
+  registerTaskRoutes(local, options);
+  await local.listen({ host: '127.0.0.1', port: 0 });
+  return { app, port, localPort: (local.server.address() as AddressInfo).port };
+}
+
+/** Response headers for every request, and no state change from another origin. */
+function registerHardening(app: FastifyInstance): void {
+  app.addHook('onRequest', async (request, reply) => {
+    reply.headers(SECURITY_HEADERS);
+    if (request.protocol === 'https') reply.header('strict-transport-security', HSTS_HEADER_VALUE);
+    const reads = request.method === 'GET' || request.method === 'HEAD';
+    if (!reads && !isAllowedWebSocketOrigin(request.headers.origin, request.headers.host)) {
+      return reply.code(403).send('forbidden origin');
+    }
+  });
 }
 
 // ── Health ──────────────────────────────────────────────────────
@@ -189,10 +226,18 @@ function registerAuthRoutes(
       },
     },
   });
-  // Same-origin, under a listed name: no other page can guess through a visitor's browser.
+  // Same-origin (registerHardening), under a listed name: no other page can guess
+  // through a visitor's browser. And never a secret in clear over a network.
   const preHandler = async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!isAllowedWebSocketOrigin(request.headers.origin, request.headers.host)) {
-      return reply.code(403).send('forbidden origin');
+    if (
+      request.protocol !== 'https' &&
+      !isSameMachineRequest(
+        request.socket.remoteAddress,
+        request.socket.localAddress,
+        request.headers,
+      )
+    ) {
+      return reply.code(426).send('HTTPS required');
     }
     if (!hostAllowed(request.headers.host, allowedHostnames)) {
       console.warn(
@@ -202,7 +247,7 @@ function registerAuthRoutes(
     }
   };
   const sendSession = (request: FastifyRequest, reply: FastifyReply, session: string) => {
-    const secure = request.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    const secure = request.protocol === 'https' ? '; Secure' : '';
     reply.header(
       'set-cookie',
       `${SESSION_COOKIE_NAME}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MAX_AGE_MS / 1000}${secure}`,
@@ -518,6 +563,7 @@ function sessionSecurity(
       return result;
     },
     disableTotp: (password) => passwords.disableTotp(address, password),
+    logins: recentLogins,
     recoveryCodesLeft: () => passwords.recoveryCodesLeft(),
     changePassword: (current, next) => passwords.change(address, current, next),
     revoke: (password, id) => passwords.revoke(address, own, password, id),

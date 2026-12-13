@@ -1,5 +1,5 @@
 import type { StateAdapter } from '../../core/src/adapter.js';
-import type { PasskeyInfo, SessionInfo } from '../../core/src/messages.js';
+import type { LoginRecord, PasskeyInfo, SessionInfo } from '../../core/src/messages.js';
 import { rosterPick } from '../../core/src/paletteUtils.js';
 import type { HookProvider } from '../../core/src/provider.js';
 import { resendAgentActivity } from './agentActivityResend.js';
@@ -172,6 +172,7 @@ function launchRefusedReply(send: WsSend, directoryPath: string | undefined) {
 export interface SecurityControls {
   changePassword: (current: string, next: string) => Promise<string | null>;
   revoke: (password: string, sessionId?: string) => Promise<string | null>;
+  logins: () => LoginRecord[];
   sessions: () => SessionInfo[];
   beginTotp: (password: string) => Promise<{ secret: string; uri: string } | { error: string }>;
   enableTotp: (code: string) => string[] | { error: string };
@@ -197,6 +198,7 @@ function handleSecurityMessage(
     send({
       type: 'securityState',
       sessions: security.sessions(),
+      logins: security.logins(),
       passkeys: security.passkeys(),
       ...(left === undefined ? {} : { recoveryCodesLeft: left }),
     });

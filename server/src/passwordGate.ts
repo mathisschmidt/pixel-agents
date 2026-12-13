@@ -18,7 +18,10 @@ import { promisify } from 'util';
 
 import { LOGIN_CODE_REQUIRED, LOGIN_WRONG_CODE } from '../../core/src/constants.js';
 import {
+  LOGIN_FORGET_MS,
   LOGIN_MAX_ATTEMPTS,
+  LOGIN_MAX_LOCK_MS,
+  LOGIN_MAX_TRACKED_ADDRESSES,
   LOGIN_WINDOW_MS,
   PASSWORD_FILE_NAME,
   PASSWORD_MAX_LENGTH,
@@ -29,6 +32,7 @@ import {
   SETUP_CODE_LENGTH,
   SETUP_CODE_TTL_MS,
 } from './constants.js';
+import { logLogin } from './loginLog.js';
 import {
   forgetPasskeys,
   LoginChallenges,
@@ -121,7 +125,10 @@ export function passwordIsSet(): boolean {
 
 export class PasswordGate {
   private readonly listeners = new Set<(live: ReadonlySet<string>) => void>();
-  private readonly attempts = new Map<string, { count: number; resetAt: number }>();
+  private readonly attempts = new Map<
+    string,
+    { count: number; resetAt: number; strikes: number }
+  >();
   private readonly challenges = new LoginChallenges();
   private readonly timer: ReturnType<typeof setInterval>;
 
@@ -276,9 +283,12 @@ export class PasswordGate {
     if (!this.countAttempt(address)) return 'limited';
     // A reset or a new password while we verify makes this login stale.
     const version = this.version();
-    if (!version || !(await this.challenges.verify(rp, response))) return 'wrong';
-    if (this.version() !== version) return 'wrong';
+    if (!version || !(await this.challenges.verify(rp, response)) || this.version() !== version) {
+      logLogin(address, userAgent, false, 'passkey refused');
+      return 'wrong';
+    }
     this.attempts.delete(address);
+    logLogin(address, userAgent, true, 'logged in with a passkey');
     return { session: createSession(version, address, userAgent) };
   }
 
@@ -303,7 +313,10 @@ export class PasswordGate {
     if (passwordLengthError(password)) return 'invalid';
     if (!this.countAttempt(address)) return 'limited';
     const verdict = checkSetupCode(code);
-    if (verdict !== 'ok') return verdict;
+    if (verdict !== 'ok') {
+      logLogin(address, userAgent, false, `${verdict} setup code`);
+      return verdict;
+    }
     // Spent before the slow hash, so a second request can't use it too.
     fs.rmSync(setupCodeFile(), { force: true });
     // A second factor or passkey left behind by a hand-deleted password is not this one's.
@@ -311,19 +324,34 @@ export class PasswordGate {
     forgetPasskeys();
     if (await this.set(password)) return 'expired';
     const record = readRecord();
-    return record ? { session: createSession(record.secret, address, userAgent) } : 'expired';
+    if (!record) return 'expired';
+    logLogin(address, userAgent, true, 'first setup');
+    return { session: createSession(record.secret, address, userAgent) };
   }
 
-  /** False once `address` has used up its attempts for this window. */
+  /** False while `address` must wait. Each full window of attempts doubles the wait.
+   *  shortcut: counted per address, so someone with many addresses gets that many
+   *  times the guesses; group IPv6 by /64 or add a global cap if that shows up. */
   private countAttempt(address: string): boolean {
     const now = Date.now();
     for (const [key, entry] of this.attempts) {
-      if (entry.resetAt <= now) this.attempts.delete(key);
+      if (entry.resetAt + LOGIN_FORGET_MS <= now) this.attempts.delete(key);
     }
-    const entry = this.attempts.get(address) ?? { count: 0, resetAt: now + LOGIN_WINDOW_MS };
+    const entry = this.attempts.get(address) ?? { count: 0, resetAt: 0, strikes: 0 };
+    if (entry.resetAt <= now) {
+      entry.count = 0;
+      entry.resetAt = now + LOGIN_WINDOW_MS;
+    }
     if (entry.count >= LOGIN_MAX_ATTEMPTS) return false;
     entry.count++;
+    if (entry.count === LOGIN_MAX_ATTEMPTS) {
+      entry.resetAt = now + Math.min(LOGIN_WINDOW_MS * 2 ** entry.strikes, LOGIN_MAX_LOCK_MS);
+      entry.strikes++;
+    }
     this.attempts.set(address, entry);
+    if (this.attempts.size > LOGIN_MAX_TRACKED_ADDRESSES) {
+      this.attempts.delete(this.attempts.keys().next().value!);
+    }
     return true;
   }
 
@@ -351,10 +379,20 @@ export class PasswordGate {
     code = '',
   ): Promise<{ session: string } | 'wrong' | 'limited' | 'code required' | 'wrong code'> {
     const proof = await this.verify(address, password);
-    if (typeof proof !== 'object') return proof;
-    if (totpRecoveryLeft() !== undefined && !code) return LOGIN_CODE_REQUIRED;
-    if (!spendTotpCode(code)) return LOGIN_WRONG_CODE;
+    if (typeof proof !== 'object') {
+      if (proof === 'wrong') logLogin(address, userAgent, false, 'wrong password');
+      return proof;
+    }
+    if (totpRecoveryLeft() !== undefined && !code) {
+      logLogin(address, userAgent, false, 'right password, code asked');
+      return LOGIN_CODE_REQUIRED;
+    }
+    if (!spendTotpCode(code)) {
+      logLogin(address, userAgent, false, 'wrong code');
+      return LOGIN_WRONG_CODE;
+    }
     this.attempts.delete(address);
+    logLogin(address, userAgent, true, 'logged in');
     return { session: createSession(proof.version, address, userAgent) };
   }
 

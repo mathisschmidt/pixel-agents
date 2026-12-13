@@ -135,3 +135,18 @@ export function isDirectLocalRequest(
     PROXY_HEADERS.every((name) => headers[name] === undefined)
   );
 }
+
+/** Plain HTTP that never crossed a network: sent straight here from this machine
+ *  (loopback, or our own address), with no proxy in between. */
+export function isSameMachineRequest(
+  peer: string | undefined,
+  local: string | undefined,
+  headers: Record<string, unknown>,
+): boolean {
+  return (
+    isDirectLocalRequest(peer, headers) ||
+    (peer !== undefined &&
+      peer === local &&
+      PROXY_HEADERS.every((name) => headers[name] === undefined))
+  );
+}

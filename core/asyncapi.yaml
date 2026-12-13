@@ -1577,14 +1577,19 @@ components:
     SecurityState:
       description: >-
         What the Security dialog shows: the logged-in sessions, most recently
-        used first, TOTP and the passkeys. Answers requestSecurity and every change that
+        used first, the recent login attempts, TOTP and the passkeys. Answers requestSecurity and every change that
         succeeded.
       type: object
       additionalProperties: false
-      required: [type, sessions, passkeys]
+      required: [type, sessions, passkeys, logins]
       properties:
         type:
           const: securityState
+        logins:
+          description: Recent login attempts, newest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/LoginRecord'
         passkeys:
           type: array
           items:
@@ -1596,6 +1601,23 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SessionInfo'
+
+    LoginRecord:
+      type: object
+      additionalProperties: false
+      required: [at, ip, device, ok, what]
+      properties:
+        at:
+          type: number
+        ip:
+          type: string
+        device:
+          type: string
+        ok:
+          description: Whether it opened a session.
+          type: boolean
+        what:
+          type: string
 
     SessionInfo:
       type: object

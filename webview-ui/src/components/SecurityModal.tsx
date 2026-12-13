@@ -14,7 +14,7 @@ const INPUT = 'min-w-0 text-xs py-2 px-4 bg-bg border-2 border-border rounded-no
 /** Every security control of a standalone office. One password field serves all
  *  the actions that ask for it again. */
 export function SecurityModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const { status, sessions } = usePassword();
+  const { status, sessions, logins } = usePassword();
   const [password, setPassword] = useState('');
   const [draft, setDraft] = useState('');
 
@@ -114,6 +114,28 @@ export function SecurityModal({ isOpen, onClose }: { isOpen: boolean; onClose: (
               Revoke all others
             </Button>
           )}
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <span className="text-sm text-accent-bright">Recent logins</span>
+          <ul
+            aria-label="Recent logins"
+            tabIndex={0}
+            className="flex flex-col gap-4 m-0 p-0 list-none max-h-160 overflow-y-auto"
+          >
+            {logins.map((login, i) => (
+              <li key={`${login.at}-${i}`} className="flex flex-col min-w-0">
+                <span className={`text-xs ${login.ok ? 'text-text' : 'text-status-error'}`}>
+                  {login.device}: {login.what}
+                </span>
+                <PixelText
+                  text={`${login.ip} · ${ago(login.at)}`}
+                  className="text-xs text-text-muted"
+                  smaller
+                />
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </Modal>

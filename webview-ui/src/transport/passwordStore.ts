@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import type { PasskeyInfo, SessionInfo } from '../../../core/src/messages.js';
+import type { LoginRecord, PasskeyInfo, SessionInfo } from '../../../core/src/messages.js';
 
 /** The password as this page knows it (standalone). */
 export interface PasswordState {
@@ -9,6 +9,7 @@ export interface PasswordState {
   /** Sent by a standalone server; null (VS Code) hides the Security dialog. */
   status: { error?: string } | null;
   sessions: SessionInfo[];
+  logins: LoginRecord[];
   passkeys: PasskeyInfo[];
   /** Undefined = TOTP is off. */
   recoveryCodesLeft?: number;
@@ -17,7 +18,7 @@ export interface PasswordState {
   recoveryCodes?: string[];
 }
 
-let state: PasswordState = { locked: null, status: null, sessions: [], passkeys: [] };
+let state: PasswordState = { locked: null, status: null, sessions: [], passkeys: [], logins: [] };
 const listeners = new Set<() => void>();
 
 function update(patch: Partial<PasswordState>): void {
@@ -34,8 +35,9 @@ export const setPasswordStatus = (status: NonNullable<PasswordState['status']>):
 export const setSecurityState = (
   sessions: SessionInfo[],
   passkeys: PasskeyInfo[],
+  logins: LoginRecord[],
   recoveryCodesLeft?: number,
-): void => update({ sessions, passkeys, recoveryCodesLeft, status: {} });
+): void => update({ sessions, passkeys, logins, recoveryCodesLeft, status: {} });
 
 export const setTotpSetup = (totpSetup: NonNullable<PasswordState['totpSetup']>): void =>
   update({ totpSetup, status: {} });

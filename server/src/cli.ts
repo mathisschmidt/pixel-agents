@@ -8,6 +8,7 @@
  * Each connecting WebSocket client receives the full state on webviewReady.
  */
 
+import * as fs from 'fs';
 import * as path from 'path';
 
 import { AgentRuntime } from './agentRuntime.js';
@@ -91,6 +92,9 @@ export interface CliArgs {
    *  specific --host, that a browser may log in under --
    *  typically a reverse proxy's public name. See wsAuth.privilegedHostnames. */
   allowedHosts: string[];
+  /** --tls-cert / --tls-key: PEM files; with both, the office is served over HTTPS. */
+  tlsCert?: string;
+  tlsKey?: string;
   /** --reset-auth: the recovery path for a forgotten password; then exit. */
   resetAuth: boolean;
   /** --pty-host (development only): keep the agents' terminals in a separate
@@ -153,6 +157,13 @@ export function parseArgs(argv: string[]): CliArgs {
       }
       args.allowedHosts.push(raw as string);
       i++;
+    } else if (argv[i] === '--tls-cert' || argv[i] === '--tls-key') {
+      const raw = argv[i + 1];
+      if (!raw || raw.startsWith('--')) {
+        throw new CliArgsError(`Missing value for ${argv[i]}: expected a PEM file.`);
+      }
+      args[argv[i] === '--tls-cert' ? 'tlsCert' : 'tlsKey'] = path.resolve(raw);
+      i++;
     } else if (argv[i] === '--reset-auth') {
       args.resetAuth = true;
     } else if (argv[i] === '--no-terminal') {
@@ -200,6 +211,9 @@ Options:
   --allowed-host <name> Also accept logins at this host name, e.g. a reverse
                         proxy's (Tailscale Serve). Repeatable. Without it, only
                         localhost and a specific --host are accepted
+  --tls-cert <file>     Serve HTTPS with this certificate (PEM; with --tls-key).
+  --tls-key <file>      Without them, another machine can only log in through a
+                        TLS proxy running on this one
   --reset-auth          Forget the office's password and print a new setup
                         code, then exit. A running server notices at once
   --no-terminal         Disable the embedded terminal (watch agents only; no
@@ -222,6 +236,9 @@ Options:
   --help                Show this help message`);
       process.exit(0);
     }
+  }
+  if (!args.tlsCert !== !args.tlsKey) {
+    throw new CliArgsError('--tls-cert and --tls-key go together.');
   }
   return args;
 }
@@ -295,10 +312,10 @@ function reportTerminalStatus(
   if (!isLoopbackHost(host)) {
     console.warn(
       `[Pixel Agents] WARNING: bound to ${host}, not loopback. The terminal is a shell:\n` +
-        `[Pixel Agents] anyone who can reach this port AND has the auth token can run commands\n` +
-        `[Pixel Agents] as you, and plain HTTP sends that token unencrypted. Behind a reverse\n` +
-        `[Pixel Agents] proxy (e.g. Tailscale Serve), keep --host 127.0.0.1 and pass the proxy's\n` +
-        `[Pixel Agents] name with --allowed-host instead.`,
+        `[Pixel Agents] anyone who logs in can run commands as you. Another machine can only\n` +
+        `[Pixel Agents] log in over HTTPS (--tls-cert / --tls-key). Behind a TLS proxy (e.g.\n` +
+        `[Pixel Agents] Tailscale Serve), keep --host 127.0.0.1 and pass the proxy's name with\n` +
+        `[Pixel Agents] --allowed-host instead.`,
     );
   }
 }
@@ -401,6 +418,17 @@ async function main(): Promise<void> {
   // So is the task board.
   const tasksWatcher = watchTasks((message) => store.broadcast(message));
   const rewardsWatcher = watchRewards((message) => store.broadcast(message));
+
+  // Read before anything starts: a wrong path stops here.
+  let tls: { cert: Buffer; key: Buffer } | undefined;
+  if (args.tlsCert && args.tlsKey) {
+    try {
+      tls = { cert: fs.readFileSync(args.tlsCert), key: fs.readFileSync(args.tlsKey) };
+    } catch (err) {
+      console.error(`[Pixel Agents] TLS: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+  }
 
   // ── Create server ──
   const server = new PixelAgentsServer();
@@ -564,6 +592,7 @@ async function main(): Promise<void> {
       mcp,
       packageRoot,
       allowedHosts: args.allowedHosts,
+      tls,
     });
     currentConfig = { port: config.port, token: config.token };
 
@@ -635,7 +664,9 @@ async function main(): Promise<void> {
     // is a bind target, not an address you can browse to).
     const displayHost =
       args.host === '0.0.0.0' || args.host === '::' || args.host === '' ? '127.0.0.1' : args.host;
-    console.log(`\n  Pixel Agents server running at http://${displayHost}:${config.port}/\n`);
+    console.log(
+      `\n  Pixel Agents server running at ${tls ? 'https' : 'http'}://${displayHost}:${config.webPort ?? config.port}/\n`,
+    );
     if (!passwordIsSet()) printSetupCode();
 
     // ── Graceful shutdown ──

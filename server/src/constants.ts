@@ -339,3 +339,40 @@ export const USAGE_POLL_INTERVAL_MS = 5 * 60 * 1000;
 
 /** A terminal that ends sooner than this after starting has its last screen logged. */
 export const TERMINAL_EARLY_EXIT_MS = 15_000;
+
+// ── HTTPS and hardening (standalone) ────────────────────────
+/** The longest an address is made to wait after repeated wrong logins. */
+export const LOGIN_MAX_LOCK_MS = 60 * 60_000;
+/** Quiet time after which an address's lockouts stop doubling. */
+export const LOGIN_FORGET_MS = 24 * 60 * 60_000;
+export const LOGIN_MAX_TRACKED_ADDRESSES = 10_000;
+export const LOGIN_LOG_FILE_NAME = 'login-log';
+/** Kept apart for logins and refusals, so guessing can't push the logins out. */
+export const LOGIN_LOG_MAX_PER_KIND = 50;
+export const LOGIN_LOG_SHOWN = 20;
+export const LOGIN_ADDRESS_MAX_LENGTH = 64;
+/** A browser message above this closes the socket (a layout or custom wardrobe items fit). */
+export const WS_MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+/** How long a request may take to arrive. */
+export const HTTP_REQUEST_TIMEOUT_MS = 30_000;
+export const HSTS_HEADER_VALUE = 'max-age=31536000';
+/** Sent with every standalone response. 'unsafe-inline' styles: React and xterm set
+ *  them; blob: is the radio's timer worker and picked files. */
+export const SECURITY_HEADERS = {
+  'content-security-policy': [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self' data: blob:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; '),
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+} as const;

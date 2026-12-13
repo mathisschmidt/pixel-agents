@@ -36,6 +36,8 @@ export interface StandaloneAccess {
   dataDir?: string;
   /** The CLI the office runs (absent in records from before there were two: Claude). */
   provider?: string;
+  /** Whether it serves HTTPS (absent = plain HTTP). */
+  tls?: boolean;
 }
 
 /** Complete per-server discovery record stored in the multi-server registry. */
@@ -44,6 +46,8 @@ export interface ServerConfig extends ServerTarget {
   startedAt: number;
   /** Whether this server serves the webview SPA (standalone / !embedded). */
   servesSpa: boolean;
+  /** The browser's port, when `port` is the scripts' own listener (TLS). */
+  webPort?: number;
   /** Registry record format version. */
   protocol: number;
   /** Standalone servers only. Absent on an entry written before this field
@@ -65,6 +69,7 @@ export function sameStandaloneAccess(
     running.terminal === wanted.terminal &&
     (running.provider ?? 'claude') === (wanted.provider ?? 'claude') &&
     running.host === wanted.host &&
+    (running.tls ?? false) === (wanted.tls ?? false) &&
     running.allowedHosts.length === wanted.allowedHosts.length &&
     running.allowedHosts.every((h, i) => h === wanted.allowedHosts[i]) &&
     // Another office's data is another office: never reuse a server across data folders.
@@ -80,7 +85,8 @@ function isStandaloneAccess(value: unknown): value is StandaloneAccess {
     Array.isArray(value.allowedHosts) &&
     value.allowedHosts.every((h) => typeof h === 'string') &&
     (value.dataDir === undefined || typeof value.dataDir === 'string') &&
-    (value.provider === undefined || typeof value.provider === 'string')
+    (value.provider === undefined || typeof value.provider === 'string') &&
+    (value.tls === undefined || typeof value.tls === 'boolean')
   );
 }
 
@@ -111,6 +117,7 @@ export function isServerConfig(value: unknown): value is ServerConfig {
     Number.isSafeInteger(value.startedAt) &&
     (value.startedAt as number) >= 0 &&
     typeof value.servesSpa === 'boolean' &&
+    (value.webPort === undefined || Number.isSafeInteger(value.webPort)) &&
     value.protocol === SERVER_REGISTRY_PROTOCOL_VERSION &&
     (value.standalone === undefined || isStandaloneAccess(value.standalone))
   );

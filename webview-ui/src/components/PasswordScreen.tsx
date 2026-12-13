@@ -18,7 +18,8 @@ const ERRORS: Record<number, string> = {
   401: 'Wrong password.',
   403: 'This address is not allowed. Restart with --allowed-host.',
   410: 'The setup code expired. Run pixel-agents --reset-auth on the host.',
-  429: 'Too many attempts. Wait a minute.',
+  426: 'Plain HTTP is only allowed on the host. Use HTTPS.',
+  429: 'Too many attempts. Try again later.',
 };
 
 const INPUT = 'text-base py-4 px-6 bg-bg border-2 border-border rounded-none text-text';
