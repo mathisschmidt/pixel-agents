@@ -340,7 +340,17 @@ export function handleClientMessage(
     case 'removeMcpServer':
     case 'checkMcpServer':
     case 'placeMcpServer':
-      if (ctx.mcp) handleMcpClientMessage(msg, ctx.mcp, send);
+      if (!ctx.mcp) break;
+      // A local server is a command the office runs: --no-terminal promises none.
+      if (msg.type === 'saveMcpServer' && ctx.ptyManager && !ctx.ptyManager.enabled) {
+        send({
+          type: 'mcpServerRejected',
+          name: typeof msg.name === 'string' ? msg.name : '',
+          reason: 'MCP servers can’t be changed with --no-terminal.',
+        });
+        break;
+      }
+      handleMcpClientMessage(msg, ctx.mcp, send);
       break;
 
     case 'dismissCharactersMadeGlobal':

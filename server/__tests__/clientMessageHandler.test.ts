@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_CHARACTER_PROFILES } from '../../core/src/defaultCharacterProfiles.js';
 import { AgentRuntime } from '../src/agentRuntime.js';
@@ -61,7 +61,9 @@ function createTestAgent(overrides: Partial<AgentState> = {}): AgentState {
  * invariant in handleWebviewReady. They isolate the on-disk config + state
  * files by redirecting $HOME to a fresh temp dir for every test, so the
  * standalone adapter writes its config.json there.
- */
+ */ import type { McpLibrary } from '../src/mcp/mcpLibrary.js';
+import type { TerminalSessions } from '../src/terminal/terminalSessions.js';
+
 describe('clientMessageHandler: areas + carpet wire ordering', () => {
   let tempHome: string;
   let originalHome: string | undefined;
@@ -1329,5 +1331,24 @@ describe('clientMessageHandler: roster recency', () => {
 
     expect(sent).toContainEqual({ type: 'recentCharactersLoaded', recent: [] });
     store.dispose();
+  });
+});
+
+describe('clientMessageHandler: --no-terminal', () => {
+  it('refuses to save an MCP server, whose command the office would run', () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const save = vi.fn();
+    handleClientMessage(
+      { type: 'saveMcpServer', name: 'x', config: { command: 'sh' } },
+      (m) => sent.push(m),
+      {
+        store: new AgentStateStore(),
+        cache: null,
+        ptyManager: { enabled: false } as unknown as TerminalSessions,
+        mcp: { save } as unknown as McpLibrary,
+      },
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(sent[0]).toMatchObject({ type: 'mcpServerRejected', name: 'x' });
   });
 });

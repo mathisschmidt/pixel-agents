@@ -40,7 +40,7 @@ import {
   WILDCARD_HOSTNAMES,
 } from './constants.js';
 import { USAGE_POLL_INTERVAL_MS } from './constants.js';
-import { dataDir, resolveDataDir } from './dataDir.js';
+import { dataDir, resolveDataDir, securePrivateDirs } from './dataDir.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
 import { hostDirectory } from './hostDirectory.js';
 import { McpLibrary } from './mcp/mcpLibrary.js';
@@ -377,6 +377,8 @@ async function main(): Promise<void> {
   // Before anything reads the data: every reader asks dataDir(), which reads this.
   if (args.dataDir) process.env[DATA_DIR_ENV] = args.dataDir;
   if (process.env[DATA_DIR_ENV]) console.log(`[Pixel Agents] Data folder: ${dataDir()}`);
+
+  securePrivateDirs();
 
   // dist/ contains both the CLI bundle and the assets/ + webview/ directories
   const distRoot = __dirname;

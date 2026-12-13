@@ -13,7 +13,7 @@ import * as os from 'os';
 
 import { mcpTransportOf } from '../../../core/src/mcp.js';
 import type { McpHealth, McpServerConfig } from '../../../core/src/messages.js';
-import { MCP_PROBE_TIMEOUT_MS, MCP_PROTOCOL_VERSION } from '../constants.js';
+import { MCP_PROBE_MAX_BUFFER, MCP_PROBE_TIMEOUT_MS, MCP_PROTOCOL_VERSION } from '../constants.js';
 
 export type McpProbeResult = Omit<McpHealth, 'checkedAt'>;
 
@@ -162,6 +162,10 @@ function probeStdio(config: McpServerConfig, timeoutMs: number): Promise<McpProb
           finish({ state: 'ok', tools: message.error ? 0 : toolCount(message) });
         }
       }
+      if (buffer.length > MCP_PROBE_MAX_BUFFER) {
+        buffer = '';
+        finish({ state: 'error', message: 'It sent too much without a complete message.' });
+      }
     });
     send(INITIALIZE);
   });
@@ -189,6 +193,9 @@ async function* sseEvents(
           else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
         }
         if (data.length > 0) yield { event, data: data.join('\n') };
+      }
+      if (buffer.length > MCP_PROBE_MAX_BUFFER) {
+        throw new Error('It sent too much without a complete event.');
       }
     }
   } finally {
@@ -290,6 +297,10 @@ async function probeSse(config: McpServerConfig, timeoutMs: number): Promise<Mcp
     if (!res.body) throw new Error('No event stream.');
     const events = sseEvents(res.body);
     const target = new URL((await nextEvent(events, 'endpoint')).trim(), url);
+    // The configured headers may hold secrets: they go to the configured server only.
+    if (target.origin !== new URL(url).origin) {
+      throw new Error('It asked for messages to be sent to another origin.');
+    }
     const post = async (message: object) => {
       const answer = await fetch(target, {
         method: 'POST',

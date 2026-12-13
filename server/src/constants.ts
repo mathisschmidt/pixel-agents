@@ -323,6 +323,8 @@ export const CLAUDE_MCP_LIST_TIMEOUT_MS = 90_000;
 /** A check's time limit: the server must start (or be reached) and list its tools in it
  *  (an `npx` server may download itself first). */
 export const MCP_PROBE_TIMEOUT_MS = 25_000;
+/** Most an MCP server may send before one complete message. */
+export const MCP_PROBE_MAX_BUFFER = 4 * 1024 * 1024;
 /** The servers shown by an MCP_SERVER furniture are checked again this often. */
 export const MCP_RECHECK_INTERVAL_MS = 10 * 60_000;
 /** The first check of the placed servers, this long after the server starts. */

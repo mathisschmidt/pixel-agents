@@ -52,7 +52,7 @@ export function readOfficeMcps(): OfficeMcpFile {
 /** Write the file (throws when it can't). Owner-only: a server's env and headers may hold
  *  secrets. */
 export function writeOfficeMcps(file: OfficeMcpFile): void {
-  writeJsonAtomic(filePath(), file);
+  writeJsonAtomic(filePath(), file, { mode: 0o600 });
   fs.chmodSync(filePath(), 0o600);
 }
 

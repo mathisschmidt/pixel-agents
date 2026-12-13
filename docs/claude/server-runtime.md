@@ -59,6 +59,7 @@ Messages over `/ws` launch shells and rewrite persisted state, so a standalone c
 - **HTTPS** (`--tls-cert` / `--tls-key`): the web port speaks TLS, and a second plain listener on an ephemeral `127.0.0.1` port serves only health and the machine-to-machine routes, so hook and task scripts need no TLS. `server.json` then holds that port, with `webPort` for the browser's.
 - **Setup, login and passkey** routes answer 426 to plain HTTP unless it never crossed a network (`wsAuth.isSameMachineRequest`); a proxy on loopback is believed about `X-Forwarded-Proto` and `-For` (Fastify `trustProxy: 'loopback'`), which also makes the session cookie `Secure`.
 - **Hardening** (standalone): CSP, anti-framing, nosniff, `Referrer-Policy` on every response (`SECURITY_HEADERS`; a new outside resource in the webview needs a CSP entry), HSTS over HTTPS, non-GET requests from another Origin refused, no CORS, 64 KB bodies, 16 MB socket messages, 30 s to send a request.
+- Each start sets `~/.pixel-agents` to 0700 (`securePrivateDirs`). Under `--no-terminal` MCP servers can't be saved (their command would run). What is open: `docs/security-audit.md`.
 - A second standalone launch reuses a running server only when its access matches (`ServerConfig.standalone`: terminal on/off, bind host, allowed hosts).
 
 ### Password (standalone, mandatory)
