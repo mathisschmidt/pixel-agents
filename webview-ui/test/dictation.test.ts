@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { encodeWav } from '../src/terminal/dictation.js';
+import { encodeWav } from '../src/terminal/wav.js';
 
 describe('encodeWav', () => {
   it('writes a 16 kHz mono 16-bit PCM WAV', () => {
