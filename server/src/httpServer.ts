@@ -38,6 +38,7 @@ import {
   WS_MAX_MESSAGE_BYTES,
 } from './constants.js';
 import { applyReportedContext } from './contextUsage.js';
+import { dictationFromEnv, registerDictationRoutes } from './dictation.js';
 import { recentLogins } from './loginLog.js';
 import type { McpLibrary } from './mcp/mcpLibrary.js';
 import type { AgentMonitor } from './monitor/monitor.js';
@@ -168,6 +169,7 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     ptyManager: options.ptyManager,
     passwords,
   });
+  registerDictationRoutes(app, { allowedHostnames, passwords, config: dictationFromEnv() });
 
   // ── Listen ──────────────────────────────────────────────────
 

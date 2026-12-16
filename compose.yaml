@@ -12,9 +12,15 @@ services:
     init: true
     restart: unless-stopped
     ports:
-      - '127.0.0.1:3100:3100' # loopback only; use ALLOWED_HOSTS + a proxy for remote access
+      - '${BIND:-127.0.0.1}:3100:3100' # loopback by default; BIND=<tailnet IP> for a tailnet. Never a public address
     environment:
       PIXEL_AGENTS_ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      # Dictation (mic button): an OpenAI-compatible speech-to-text URL, e.g.
+      # http://host.docker.internal:2022/v1 for a whisper.cpp server on the host.
+      PIXEL_AGENTS_STT_URL: ${STT_URL:-}
+      PIXEL_AGENTS_STT_LANGUAGE: ${STT_LANGUAGE:-}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     volumes:
       - home:/home/node # Claude login, the office's password and sessions
       - ${WORKSPACE:-./workspace}:/workspace # the only host folder the agents see

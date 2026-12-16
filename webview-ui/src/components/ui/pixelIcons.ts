@@ -1,5 +1,15 @@
 /** Pixel icons in the text colour: `#` is a lit pixel, anything else is empty. */
 export const ICONS = {
+  mic: [
+    '..####..',
+    '..####..',
+    '..####..',
+    '#.####.#',
+    '#.####.#',
+    '.######.',
+    '...##...',
+    '..####..',
+  ],
   characters: [
     '..####..',
     '.######.',

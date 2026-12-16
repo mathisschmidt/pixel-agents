@@ -1,8 +1,11 @@
 import type { MouseEvent as ReactMouseEvent } from 'react';
+import { useRef } from 'react';
 
 import { SIDE_PANEL_CONTENT_SHIFT_PX, TERMINAL_DRAWER_RESIZE_HANDLE_PX } from '../constants.js';
 import { useSlidePanel } from '../hooks/useSlidePanel.js';
 import type { TerminalConnectionStatus } from '../terminal/terminalClient.js';
+import { DictationButton } from './DictationButton.js';
+import type { TerminalInputHandle } from './TerminalPane.js';
 import { TerminalPaneStack } from './TerminalPaneStack.js';
 
 interface TerminalDrawerProps {
@@ -39,6 +42,7 @@ export function TerminalDrawer({
   onResizeStart,
   onStatusChange,
 }: TerminalDrawerProps) {
+  const input = useRef<TerminalInputHandle>(null);
   // `rendered` keeps the panes laid out (display:none once shut — never
   // unmounted: that would drop each xterm's scrollback and force a reconnect
   // on every toggle); `shown` is the width target.
@@ -85,7 +89,11 @@ export function TerminalDrawer({
               onStatusChange={onStatusChange}
               paneClassName="inset-4"
               keepHidden
+              inputRef={input}
             />
+            <div className="absolute top-4 right-4 z-30">
+              <DictationButton onText={(text) => input.current?.send(text)} />
+            </div>
           </div>
         </div>
       </div>

@@ -357,6 +357,10 @@ export const LOGIN_ADDRESS_MAX_LENGTH = 64;
 export const WS_MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 /** How long a request may take to arrive. */
 export const HTTP_REQUEST_TIMEOUT_MS = 30_000;
+/** Dictation: the longest recording the server takes (16 kHz mono 16-bit WAV, about 4 minutes). */
+export const DICTATION_MAX_BYTES = 8 * 1024 * 1024;
+/** Dictation: how long the speech-to-text service gets to answer. */
+export const DICTATION_TIMEOUT_MS = 60_000;
 export const HSTS_HEADER_VALUE = 'max-age=31536000';
 /** Sent with every standalone response. 'unsafe-inline' styles: React and xterm set
  *  them; blob: is the radio's timer worker and picked files. */
