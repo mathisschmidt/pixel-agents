@@ -1,4 +1,22 @@
-# Isolated install (Linux, for IT and company use)
+# Isolated install (for IT and company use)
+
+Two ways: **Docker** (recommended, any OS with Docker) or a **dedicated Linux user** (script, Linux with systemd).
+
+## Docker
+
+```bash
+export AGENT_UID=$(id -u) AGENT_GID=$(id -g)   # so the agents can write your projects
+export WORKSPACE=/srv/workspace                # the only host folder the agents see
+docker compose up -d --build
+docker compose exec office claude              # then /login (the agent has its own login)
+docker compose logs office | grep -i "setup code"
+```
+
+Open `https://localhost:3100`, accept the self-signed certificate warning once, enter the setup code, choose a password, turn on TOTP or a passkey. The port is published on the host's loopback only. For remote access put a TLS proxy in front (Tailscale Serve, Caddy) and set `ALLOWED_HOSTS=box.tailnet.ts.net`; to use your own certificate mount it and set `PIXEL_AGENTS_TLS_CERT` and `PIXEL_AGENTS_TLS_KEY`.
+
+What the agents see: `/workspace` and their own home (a Docker volume holding the Claude login and the office's data). The container drops all capabilities and cannot gain privileges. Tools: git, ssh, node, Claude Code. Anything else (compilers, Python...) means a derived image: `FROM` this one, `USER root`, install, `USER node`. Never mount `docker.sock` or your home: that removes the isolation. A Docker volume holds the office's password files next to the agents, same limit as below. Update: `git pull && docker compose up -d --build`.
+
+## Linux user (no Docker)
 
 The office and every agent it launches run as a dedicated unprivileged user (`agent`). A prompt-injected or misbehaving agent then cannot read the admin's `~/.ssh`, browser profile, other homes or cloud credentials, and has no `sudo` or `docker`. It only sees the shared project folder and its own home.
 

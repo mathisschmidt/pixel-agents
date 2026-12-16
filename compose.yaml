@@ -1,0 +1,25 @@
+# docker compose up -d --build
+# Then: docker compose logs | grep -i "setup code"  and open https://localhost:3100
+# (the certificate is self-signed: accept the browser warning once).
+services:
+  office:
+    build:
+      context: .
+      args:
+        # Match the owner of your projects (id -u / id -g), or the agents cannot write them.
+        AGENT_UID: ${AGENT_UID:-1000}
+        AGENT_GID: ${AGENT_GID:-1000}
+    init: true
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:3100:3100' # loopback only; use ALLOWED_HOSTS + a proxy for remote access
+    environment:
+      PIXEL_AGENTS_ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+    volumes:
+      - home:/home/node # Claude login, the office's password and sessions
+      - ${WORKSPACE:-./workspace}:/workspace # the only host folder the agents see
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 1024
+volumes:
+  home:

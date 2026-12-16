@@ -1,0 +1,11 @@
+.git
+node_modules
+**/node_modules
+dist
+test-results
+e2e/test-results
+eslint
+tsc
+tsx
+pixel-agents@*
+*.tgz
