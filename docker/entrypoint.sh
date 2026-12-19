@@ -13,11 +13,18 @@ if [ ! -f "$CERT" ] || [ ! -f "$KEY" ]; then
     -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout "$KEY" -out "$CERT" 2>/dev/null
   chmod 600 "$KEY"
 fi
-# GitHub over HTTPS: the helper reads GH_TOKEN (passed at run time) when git asks,
-# so the token is never written to disk. git@github.com:o/r remotes are rewritten
-# to https, so existing clones need no set-url.
+# GitHub over HTTPS. One token per owner: GH_TOKEN_<OWNER> (capitals, "-" as "_"),
+# else GH_TOKEN. The helper reads them from the environment when git asks, so git
+# stores nothing. git@github.com:o/r remotes are rewritten to https.
+git config --global credential.https://github.com.useHttpPath true
 git config --global credential.https://github.com.helper \
-  '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+  '!f() {
+    while IFS== read -r k v; do
+      [ "$k" != path ] || o=$(echo "${v%%/*}" | tr a-z- A-Z_)
+    done
+    echo username=x-access-token
+    echo "password=$(printenv "GH_TOKEN_${o:-}" || echo "${GH_TOKEN:-}")"
+  }; f'
 git config --global url.https://github.com/.insteadOf git@github.com:
 [ -z "${GIT_AUTHOR_NAME:-}" ] || git config --global user.name "$GIT_AUTHOR_NAME"
 [ -z "${GIT_AUTHOR_EMAIL:-}" ] || git config --global user.email "$GIT_AUTHOR_EMAIL"

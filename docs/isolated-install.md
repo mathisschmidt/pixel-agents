@@ -18,6 +18,23 @@ Dictation (mic button in the terminal): set `STT_URL` to an OpenAI-compatible sp
 
 What the agents see: `/workspace` and their own home (a Docker volume holding the Claude login and the office's data). The container drops all capabilities and cannot gain privileges. Tools: git, ssh, node, Claude Code. Anything else (compilers, Python...) means a derived image: `FROM` this one, `USER root`, install, `USER node`. Never mount `docker.sock` or your home: that removes the isolation. A Docker volume holds the office's password files next to the agents, same limit as below. Update: `git pull && docker compose up -d --build`.
 
+### Setup script and GitHub tokens
+
+Needs Docker with Compose 2.24 or newer. Run it from a clone **outside** the projects folder: agents can edit what is inside it, and this script and `compose.yaml` run on your host. From that clone:
+
+1. **Create the tokens.** A fine-grained token covers one owner, so make one for your account and one per organisation (GitHub → Settings → Developer settings → Fine-grained tokens). Pick only the repositories the agents need, with **Contents: Read and write**. An organisation may have to approve its token.
+2. **Run `./docker/start.sh`.** The first run asks for the projects folder and the tokens, then builds and starts the office.
+3. **Log Claude in** (once): `docker compose exec office claude`, then `/login`.
+4. **Open https://localhost:3100**, accept the self-signed certificate and enter the setup code the script printed.
+
+Later:
+
+- Start or update: `git pull && ./docker/start.sh`
+- Add or renew a token: `./docker/start.sh token my-org` (your own account: `./docker/start.sh token`)
+- Stop: `docker compose stop`
+
+Settings are in `~/.config/pixel-agents/office.env` (`WORKSPACE`, and optionally `BIND`, `ALLOWED_HOSTS`, `STT_URL`, `STT_LANGUAGE`). Tokens are in `tokens.env` next to it, mode 600: keep it outside the projects folder. Every agent can read all of these tokens from its environment, so give each one as little as possible. Git picks `GH_TOKEN_<OWNER>` from the remote's owner (capitals, `-` as `_`), else `GH_TOKEN`. A `GH_TOKEN` exported in your shell is no longer passed to the container.
+
 ## Linux user (no Docker)
 
 The office and every agent it launches run as a dedicated unprivileged user (`agent`). A prompt-injected or misbehaving agent then cannot read the admin's `~/.ssh`, browser profile, other homes or cloud credentials, and has no `sudo` or `docker`. It only sees the shared project folder and its own home.
