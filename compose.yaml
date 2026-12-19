@@ -19,6 +19,9 @@ services:
       # http://host.docker.internal:2022/v1 for a whisper.cpp server on the host.
       PIXEL_AGENTS_STT_URL: ${STT_URL:-}
       PIXEL_AGENTS_STT_LANGUAGE: ${STT_LANGUAGE:-}
+      GH_TOKEN: ${GH_TOKEN:-} # fine-grained PAT (Contents r/w, one repo): export it, never write it in a file
+      GIT_AUTHOR_NAME: ${GIT_AUTHOR_NAME:-mathisschmidt}
+      GIT_AUTHOR_EMAIL: ${GIT_AUTHOR_EMAIL:-mathisschmidt2@gmail.com}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     volumes:

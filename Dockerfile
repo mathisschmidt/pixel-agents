@@ -10,11 +10,12 @@ RUN npm ci --no-audit --no-fund \
  && npm run build:webview \
  && mkdir /out && npm pack --pack-destination /out
 
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 ARG AGENT_UID=1000
 ARG AGENT_GID=1000
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git openssh-client openssl ca-certificates curl \
+      python3 make g++ \
  && rm -rf /var/lib/apt/lists/* \
  && groupmod -g "$AGENT_GID" node && usermod -u "$AGENT_UID" -g "$AGENT_GID" node
 COPY --from=build /out/pixel-agents-*.tgz /tmp/
