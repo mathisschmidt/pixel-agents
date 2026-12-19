@@ -16,7 +16,7 @@ Open `https://localhost:3100`, accept the self-signed certificate warning once, 
 
 Dictation (mic button in the terminal): set `STT_URL` to an OpenAI-compatible speech-to-text service, e.g. the whisper.cpp server of VoiceMode on the host (`STT_URL=http://host.docker.internal:2022/v1`, optional `STT_LANGUAGE=fr`). The words are typed into the terminal without Enter. The browser needs HTTPS (or localhost) to use the microphone.
 
-What the agents see: `/workspace` and their own home (a Docker volume holding the Claude login and the office's data). The container drops all capabilities and cannot gain privileges. Tools: git, ssh, node, Claude Code. Anything else (compilers, Python...) means a derived image: `FROM` this one, `USER root`, install, `USER node`. Never mount `docker.sock` or your home: that removes the isolation. A Docker volume holds the office's password files next to the agents, same limit as below. Update: `git pull && docker compose up -d --build`.
+What the agents see: `/workspace` and their own home (a Docker volume holding the Claude login and the office's data). The container drops all capabilities and cannot gain privileges. Tools: git, ssh, gitleaks, node, Python, make, g++, Claude Code. Anything else means a derived image: `FROM` this one, `USER root`, install, `USER node`. Never mount `docker.sock` or your home: that removes the isolation. A Docker volume holds the office's password files next to the agents, same limit as below. Update: `git pull && docker compose up -d --build`.
 
 ### Setup script and GitHub tokens
 
