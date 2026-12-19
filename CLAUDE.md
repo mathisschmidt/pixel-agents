@@ -18,7 +18,7 @@ Top level: `core/` (protocol + interfaces), `server/`, `adapters/vscode/`, `webv
 - **Never rewrite a settings.json shape we did not author**; hooks consent is asked before the first write; hooks-off is persisted only after a successful uninstall (`docs/claude/lessons-and-decisions.md` → Key Decisions).
 - **Standalone gives nothing without a session**: `/ws` and `/terminal/:agentId` refuse before anything is sent; there is no read-only tier and no token in a URL. Never treat a network position alone as proof of identity.
 - **Use the `CONTEXT.md` vocabulary** (Agent, Sub-agent, Teammate, Lead, Asleep, Directory…).
-- **UI**: pixel art only (`borderRadius: 0`, hard shadows, FS Pixel Sans, 8×8 icons at whole-number scale, numbers through `PixelText`). ESLint rules `no-inline-colors`, `pixel-shadow`, `pixel-font` are errors.
+- **UI**: pixel art only (`borderRadius: 0`, hard shadows, text in the system sans-serif, 8×8 icons at whole-number scale, numbers through `PixelText`). ESLint rules `no-inline-colors`, `pixel-shadow` are errors.
 - **Music**: the order of random draws in the composer is part of the song-code format; `musicComposer.test.ts` pins it.
 - **Tests**: never run the VS Code e2e specs (`e2e/tests/claude/**`) without asking the user first, only once at the end of an implementation, never from a subagent. Standalone specs and unit tests are fine. Read `e2e/README.md` → "Mocking model & rules" before writing a spec. Tests never invoke the real `claude`.
 

@@ -117,7 +117,7 @@ Pixel Agents uses a layered codebase. `core/` depends on nothing; `server/` and 
 | `webview-ui/src/characters/art/` | Character wardrobe art (one PNG per part) and `wardrobe.json`; characters are composed from it in the webview.                                                                                                                                        |
 | `scripts/`                       | Build/CI tooling: `generate-messages.ts` (AsyncAPI → TS), `run-e2e.mjs`, `build-allure-report.mjs`, `assemble-vercel-output.mjs`, and the asset extraction pipeline.                                                                                  |
 | `e2e/`                           | Playwright suite — fixtures, helpers, specs for `claude/hooks-on/`, `claude/hooks-off/`, and `standalone/`.                                                                                                                                           |
-| `eslint-rules/`                  | Custom rules (`no-inline-colors`, `pixel-shadow`, `pixel-font`) enforced project-wide.                                                                                                                                                                |
+| `eslint-rules/`                  | Custom rules (`no-inline-colors`, `pixel-shadow`) enforced project-wide.                                                                                                                                                                              |
 
 The repo uses **npm workspaces** (`server`, `webview-ui` declared in the root `package.json`). A single `npm install` at the root installs dependencies for all workspaces; no nested `cd ... && npm install` is needed.
 
@@ -167,7 +167,7 @@ The project uses a pixel art aesthetic. All overlays should use:
 - Sharp corners (`border-radius: 0`)
 - Solid backgrounds and `2px solid` borders
 - Hard offset shadows (`2px 2px 0px`, no blur) — use `var(--pixel-shadow)`
-- The FS Pixel Sans font (loaded in `index.css`)
+- The system sans-serif for text (`--font-ui` in `index.css`)
 
 These conventions are enforced by custom ESLint rules (`eslint-rules/pixel-agents-rules.mjs`):
 
@@ -175,7 +175,6 @@ These conventions are enforced by custom ESLint rules (`eslint-rules/pixel-agent
 | ------------------ | ------------------- | ----------------------------------------------------------- |
 | `no-inline-colors` | Extension + Webview | No hex/rgb/rgba/hsl/hsla literals outside `constants.ts`    |
 | `pixel-shadow`     | Webview only        | Box shadows must use `var(--pixel-shadow)` or `2px 2px 0px` |
-| `pixel-font`       | Webview only        | Font family must reference FS Pixel Sans                    |
 
 These rules are set to `error` and will block your PR if violated.
 

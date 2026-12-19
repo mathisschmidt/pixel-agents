@@ -364,7 +364,7 @@ export function ToolOverlay({
                     <span
                       className="overflow-hidden text-ellipsis block leading-none"
                       style={{
-                        fontSize: '18px',
+                        fontSize: 'var(--text-xs)',
                         color: ch.isTeamLead ? TEAM_LEAD_COLOR : TEAM_ROLE_COLOR,
                         fontWeight: ch.isTeamLead ? 'bold' : undefined,
                       }}
@@ -375,7 +375,7 @@ export function ToolOverlay({
                   <span
                     className="overflow-hidden text-ellipsis block leading-none"
                     style={{
-                      fontSize: isSub ? '20px' : '22px',
+                      fontSize: isSub ? 'var(--text-sm)' : 'var(--text-base)',
                       fontStyle: isSub ? 'italic' : undefined,
                     }}
                   >

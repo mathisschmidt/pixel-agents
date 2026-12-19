@@ -167,9 +167,9 @@ export const AREA_OVERLAY_ALPHA = 0.25;
 /** Alpha multiplier applied to the actively-selected area's overlay. */
 export const AREA_ACTIVE_ALPHA_MULTIPLIER = 1.6;
 /** Base font size (pixel-pre-zoom) for area centroid labels. */
-export const AREA_LABEL_FONT_SIZE_PX = 14;
+export const AREA_LABEL_FONT_SIZE_PX = 10;
 /** Minimum on-screen label size to keep labels legible at low zoom. */
-export const AREA_LABEL_MIN_FONT_SIZE_PX = 12;
+export const AREA_LABEL_MIN_FONT_SIZE_PX = 10;
 /** Alpha of the area label text. */
 export const AREA_LABEL_ALPHA = 1.0;
 /** Fallback label color when an area has no color set (shouldn't happen in practice). */
@@ -437,9 +437,9 @@ export const DIRECTORY_SILHOUETTE_DOTS_COLOR = '#d0d0e4';
 export const DIRECTORY_SILHOUETTE_DOT_PX = 2;
 export const DIRECTORY_SILHOUETTE_DOT_Y = 8;
 export const DIRECTORY_SILHOUETTE_DOT_XS = [5, 8, 11] as const;
-/** Terminal CONTENT is monospace on purpose: FS Pixel Sans is not a mono font,
+/** Terminal CONTENT is monospace on purpose: the UI font is not a mono font,
  *  and a TUI mis-renders in a proportional face. The drawer chrome around it
- *  still uses the pixel font. */
+ *  still uses the UI font. */
 export const TERMINAL_FONT_FAMILY =
   'ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace';
 export const TERMINAL_FONT_SIZE_PX = 13;
