@@ -4,7 +4,6 @@
  * Rules:
  *   no-inline-colors  — flag hex/rgb/rgba/hsl/hsla color literals (centralize in constants)
  *   pixel-shadow      — flag box-shadow values not using var(--pixel-shadow) or 2px 2px 0px
- *   pixel-font        — flag font-family values not referencing FS Pixel Sans
  */
 
 const HEX_COLOR = /#[0-9a-fA-F]{3,8}\b/;
@@ -92,41 +91,6 @@ const pixelShadow = {
   },
 };
 
-/**
- * Helper: check if an AST Property node has a key matching `fontFamily` or `font-family`.
- */
-function isFontFamilyProperty(node) {
-  if (node.type !== 'Property') return false;
-  const key = node.key;
-  if (key.type === 'Identifier' && key.name === 'fontFamily') return true;
-  if (key.type === 'Literal' && key.value === 'font-family') return true;
-  return false;
-}
-
-const pixelFont = {
-  meta: {
-    type: 'suggestion',
-    docs: {
-      description: 'Require font-family values to reference FS Pixel Sans.',
-    },
-    schema: [],
-    messages: {
-      found: 'Use the FS Pixel Sans font for UI styling.',
-    },
-  },
-  create(context) {
-    return {
-      Property(node) {
-        if (!isFontFamilyProperty(node)) return;
-        const value = node.value;
-        if (value.type !== 'Literal' || typeof value.value !== 'string') return;
-        if (value.value.includes('FS Pixel Sans')) return;
-        context.report({ node: value, messageId: 'found' });
-      },
-    };
-  },
-};
-
 const plugin = {
   meta: {
     name: 'eslint-plugin-pixel-agents',
@@ -135,7 +99,6 @@ const plugin = {
   rules: {
     'no-inline-colors': noInlineColors,
     'pixel-shadow': pixelShadow,
-    'pixel-font': pixelFont,
   },
 };
 

@@ -1,13 +1,5 @@
 @import 'tailwindcss';
 
-@font-face {
-  font-family: 'FS Pixel Sans';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/FSPixelSansUnicode-Regular.ttf') format('truetype');
-}
-
 :root {
   /* Core palette */
   --color-bg: #1e1e2e;
@@ -75,20 +67,20 @@
   /* 1px base so Tailwind spacing maps directly to pixels (pixel-art project) */
   --spacing: 1px;
 
-  --font-pixel: 'FS Pixel Sans', sans-serif;
+  --font-ui: system-ui, sans-serif;
 
-  /* Text sizes (pixel-art scale, base = 22px) */
+  /* Text sizes (base = 15px) */
   --text-*: initial;
-  --text-2xs: 16px;
-  --text-xs: 18px;
-  --text-sm: 20px;
-  --text-base: 22px;
-  --text-lg: 26px;
-  --text-xl: 30px;
-  --text-2xl: 36px;
-  --text-3xl: 44px;
-  --text-4xl: 52px;
-  --text-5xl: 64px;
+  --text-2xs: 12px;
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-lg: 18px;
+  --text-xl: 21px;
+  --text-2xl: 25px;
+  --text-3xl: 30px;
+  --text-4xl: 36px;
+  --text-5xl: 44px;
 
   /* Colors — reference :root vars so VS Code shows swatches */
   --color-bg: var(--color-bg);
@@ -118,7 +110,7 @@
   html,
   body,
   #root {
-    @apply m-0 w-full h-full overflow-hidden font-pixel text-base text-text;
+    @apply m-0 w-full h-full overflow-hidden font-ui text-base text-text;
     /* Mobile Safari: 100% tracks the shifting URL-bar viewport; dvh follows
        the *dynamic* viewport so the card bar hugs the real bottom edge. */
     height: 100dvh;
@@ -131,7 +123,7 @@
   }
 
   * {
-    @apply font-pixel;
+    @apply font-ui;
   }
 }
 
@@ -197,7 +189,7 @@
 
   /* Terminal content must be monospace: Claude Code is a full-screen TUI, and a
      proportional face breaks its column alignment. The base layer's
-     `* { font-pixel }` applies FS Pixel Sans to every element -- including the
+     `* { font-ui }` applies the UI font to every element -- including the
      span xterm renders each cell into -- which overrides what xterm sets on its
      own container. Re-assert the mono stack here (components layer beats base,
      and `.xterm *` outranks `*`).
@@ -206,7 +198,7 @@
      the font CSS paints with is the same one xterm measured its cell grid with;
      hard-coding a second stack here would misalign the grid the moment the two
      drifted. Only the terminal CONTENT is mono -- the drawer chrome around it
-     stays on the pixel font. */
+     stays on the UI font. */
   .xterm,
   .xterm * {
     font-family: var(--font-terminal);
@@ -254,7 +246,7 @@
   }
   .terminal-copy-pill button {
     padding: 8px 14px;
-    font-size: 17px;
+    font-size: 14px;
     background: var(--color-btn-bg);
     color: var(--color-text);
     border: 2px solid var(--color-border);
