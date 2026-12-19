@@ -2,6 +2,7 @@
 # Set up (first run) and start the office in Docker. See docs/isolated-install.md.
 #   docker/start.sh                 set up if needed, build, start
 #   docker/start.sh token [owner]   add or replace a GitHub token
+#   docker/start.sh linear          keep the task board in Linear (API key + team)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
@@ -9,6 +10,12 @@ DIR="$HOME/.config/pixel-agents"
 SETTINGS="$DIR/office.env"
 export TOKENS_FILE="$DIR/tokens.env"
 mkdir -p "$DIR"
+
+save_var() { # $1: name, $2: value — replaces the line for $1 in tokens.env
+  touch "$TOKENS_FILE"
+  { grep -v "^$1=" "$TOKENS_FILE" || true; echo "$1=$2"; } >"$TOKENS_FILE.tmp"
+  mv "$TOKENS_FILE.tmp" "$TOKENS_FILE"
+}
 
 set_token() { # $1: owner, empty for the default token
   local name=GH_TOKEN token
@@ -19,13 +26,22 @@ set_token() { # $1: owner, empty for the default token
   read -rsp "Token for ${1:-your account (default)}, empty to skip: " token
   echo
   [ -n "$token" ] || return 0
-  touch "$TOKENS_FILE"
-  { grep -v "^$name=" "$TOKENS_FILE" || true; echo "$name=$token"; } >"$TOKENS_FILE.tmp"
-  mv "$TOKENS_FILE.tmp" "$TOKENS_FILE"
+  save_var "$name" "$token"
 }
 
-if [ "${1:-}" = token ]; then
-  set_token "${2:-}"
+set_linear() { # the office reads both; the agents' terminals never get the key
+  local key team
+  read -rsp "Linear API key (Linear: Settings > Security & access), empty to skip: " key
+  echo
+  [ -n "$key" ] || return 0
+  read -rp "Linear team key, e.g. PIX (empty: the workspace's only team): " team
+  [[ -z $team || $team =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Not a team key: $team" >&2; return 1; }
+  save_var PIXEL_AGENTS_LINEAR_API_KEY "$key"
+  if [ -n "$team" ]; then save_var PIXEL_AGENTS_LINEAR_TEAM "$team"; fi
+}
+
+if [ "${1:-}" = token ] || [ "${1:-}" = linear ]; then
+  if [ "$1" = token ]; then set_token "${2:-}"; else set_linear; fi
   echo "Saved. Run docker/start.sh to restart the office with it (running agents end)."
   exit
 fi

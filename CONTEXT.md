@@ -92,8 +92,16 @@ The furniture that holds the office's tasks (Wall tab of the layout editor). Pre
 _Avoid_: kanban (fine in prose, not in code), todo list, backlog
 
 **Role**:
-What a character is for, in a few words the user writes on it in the Characters view's Characteristics tab ("frontend", "reviewer"). A character can have several; an agent wearing it takes the tasks of any of them. Only agents with a role work the board; an agent without one never gets a task.
+What a character is for, in a few words the user writes on it in the Characters view's Characteristics tab ("frontend", "reviewer", or a project's name). A character can have several; an agent wearing it takes a task when its roles hold everything the task needs: the task's role, or every label of a Linear ticket. Only agents with a role work the board; an agent without one never gets a task.
 _Avoid_: skill, job, specialty
+
+**Nickname**:
+A character's short name, beside its full one. On a board kept in Linear it is the label (in the Agent label group) that shows which character works a ticket.
+_Avoid_: alias, handle, username
+
+**Linear board**:
+The task board kept in a Linear team instead of the office's own file: the office reads the team every 30 s, its characters take the tickets their roles fit, and pressing a task board shows a simple view of the team whose tickets open in Linear.
+_Avoid_: sync (it is the board, not a copy), integration (fine in prose)
 
 **Global / Attached**:
 Which Directory a character works in. A global character is usable in every Directory; an attached one belongs to exactly one Directory and is offered and launched only there. The character is the whole identity (look, name, roles, skills), so attaching it moves all of it.

@@ -32,6 +32,8 @@ import {
 import {
   DATA_DIR_ENV,
   DEFAULT_SLEEP_AFTER_MINUTES,
+  LINEAR_API_KEY_ENV,
+  LINEAR_TEAM_ENV,
   MAX_PORT,
   MIN_PORT,
   PTY_HOST_SCRIPT,
@@ -57,7 +59,10 @@ import {
 import { QuitGuard, quitWarning } from './quitGuard.js';
 import { watchRewards } from './rewards/rewards.js';
 import { PixelAgentsServer } from './server.js';
-import { watchTasks } from './taskBoard/taskBoard.js';
+import { linearRequest } from './taskBoard/linear/linearApi.js';
+import { LinearTaskBoard } from './taskBoard/linear/linearBoard.js';
+import { linearConfig } from './taskBoard/linear/linearConfig.js';
+import { setRemoteTaskBoard, watchTasks } from './taskBoard/taskBoard.js';
 import { TaskDispatcher } from './taskBoard/taskDispatcher.js';
 import { terminalTaskDelivery } from './taskBoard/terminalTaskDelivery.js';
 import { AgentSleepScheduler } from './terminal/agentSleep.js';
@@ -233,7 +238,15 @@ Options:
   --provider <id>       The coding CLI the office runs its agents on: claude
                         (default) or copilot (GitHub Copilot CLI: no
                         Teammates)
-  --help                Show this help message`);
+  --help                Show this help message
+
+Task board on Linear (environment, or linear.json in the data folder):
+  ${LINEAR_API_KEY_ENV}
+                        A Linear personal API key: the board is read from
+                        and written to that Linear team
+  ${LINEAR_TEAM_ENV}
+                        The team, by key ("PIX") or name (default: the
+                        workspace's only team)`);
       process.exit(0);
     }
   }
@@ -417,7 +430,18 @@ async function main(): Promise<void> {
     store,
     () => store.broadcast(directoriesMessage({ store, ptyManager: terminals })),
   );
-  // So is the task board.
+  // So is the task board, unless it lives in Linear: then one loop reads the team's tickets
+  // every LINEAR_POLL_INTERVAL_MS for the whole office, and tasks.json is left alone.
+  const linear = linearConfig();
+  const linearBoard = linear
+    ? new LinearTaskBoard({
+        request: linearRequest(linear.apiKey),
+        team: linear.team,
+        store,
+        broadcast: (message) => store.broadcast(message),
+      })
+    : undefined;
+  if (linearBoard) setRemoteTaskBoard(linearBoard);
   const tasksWatcher = watchTasks((message) => store.broadcast(message));
   const rewardsWatcher = watchRewards((message) => store.broadcast(message));
 
@@ -498,6 +522,8 @@ async function main(): Promise<void> {
         bypassPermissions: () => adapter.getSetting(KEY_BYPASS_PERMISSIONS, false),
       }),
     );
+    // The dispatcher listens first, so the first board read from Linear reaches it.
+    linearBoard?.start();
 
     // Wire hook events: HTTP POST -> runtime -> hookEventHandler -> agents
     server.onHookEvent((providerId, event) => {
@@ -690,6 +716,7 @@ async function main(): Promise<void> {
       // The board first: terminals ending now must not wake agents to replace them. Their
       // tasks stay with them; the next server hands them back if they're gone for good.
       taskDispatcher.dispose();
+      linearBoard?.dispose();
       tasksWatcher.dispose();
       rewardsWatcher.dispose();
       sleepScheduler.dispose();

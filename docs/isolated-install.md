@@ -31,6 +31,7 @@ Later:
 
 - Start or update: `git pull && ./docker/start.sh`
 - Add or renew a token: `./docker/start.sh token my-org` (your own account: `./docker/start.sh token`)
+- Keep the task board in Linear: `./docker/start.sh linear` (asks for a Linear personal API key and the team key; saved in `tokens.env` as `PIXEL_AGENTS_LINEAR_API_KEY` and `PIXEL_AGENTS_LINEAR_TEAM`). Unlike the GitHub tokens, the office keeps this key to itself: its agents' terminals never get it.
 - Stop: `docker compose stop`
 
 Settings are in `~/.config/pixel-agents/office.env` (`WORKSPACE`, and optionally `BIND`, `ALLOWED_HOSTS`, `STT_URL`, `STT_LANGUAGE`). Tokens are in `tokens.env` next to it, mode 600: keep it outside the projects folder. Every agent can read all of these tokens from its environment, so give each one as little as possible. Git picks `GH_TOKEN_<OWNER>` from the remote's owner (capitals, `-` as `_`), else `GH_TOKEN`. A `GH_TOKEN` exported in your shell is no longer passed to the container.

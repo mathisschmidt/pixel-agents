@@ -16,7 +16,7 @@
 import type { CharacterProfile } from './characterProfiles.js';
 import type { DirectoryCharacterOrder } from './messages.js';
 import { rosterPick } from './paletteUtils.js';
-import { normalizeRole, roleTakes } from './tasks.js';
+import { normalizeRole, type Roles, rolesTake } from './tasks.js';
 
 /** How two paths are compared: equal keys are one Directory. */
 export type PathKey = (path: string) => string;
@@ -185,15 +185,24 @@ export function launchRefusalText(
 }
 
 /**
- * The characters whose roles take a task needing `role`, as palettes in the cast's order: the
- * board hands the task to one of them that is free. A task naming no role is any agent's,
- * never a reason to launch one, so it has none.
+ * The characters whose roles take a task needing `needs` (one role, or a ticket's labels:
+ * every one of them), as palettes in the cast's order: the board hands the task to one of
+ * them that is free, waking or launching it when it has no session. A task needing nothing
+ * (no role, no label) is any character's with a role: every one of them, with `anyRole`;
+ * none without it.
  */
-export function charactersForRole(profiles: readonly CharacterProfile[], role: string): number[] {
-  if (!normalizeRole(role)) return [];
+export function charactersForRole(
+  profiles: readonly CharacterProfile[],
+  needs: Roles,
+  { anyRole = false }: { anyRole?: boolean } = {},
+): number[] {
+  const list = (typeof needs === 'string' ? [needs] : (needs ?? [])).filter((n) =>
+    normalizeRole(n),
+  );
+  if (list.length === 0 && !anyRole) return [];
   const out: number[] = [];
   profiles.forEach((p, i) => {
-    if (roleTakes(p.roles, role)) out.push(i);
+    if (rolesTake(p.roles, list)) out.push(i);
   });
   return out;
 }

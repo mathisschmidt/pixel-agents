@@ -46,7 +46,7 @@ import { addPasskey, registrationOptions, type RelyingParty, relyingParty } from
 import { PasswordGate } from './passwordGate.js';
 import { hookProviderById } from './providers/index.js';
 import { deviceName } from './sessionStore.js';
-import { addTask, getTasks } from './taskBoard/taskBoard.js';
+import { createTask, getTasks } from './taskBoard/taskBoard.js';
 import { castRoles } from './taskBoard/taskWriter.js';
 import { registerTerminalRoutes } from './terminal/terminalRoutes.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
@@ -399,9 +399,11 @@ function registerTaskRoutes(app: FastifyInstance, options: HttpServerOptions): v
     TASKS_API_PATH,
     { preHandler: machineAuth(options) },
     async (request, reply) => {
-      const task = addTask((message) => options.store.broadcast(message), request.body);
+      const task = await createTask((message) => options.store.broadcast(message), request.body);
       if (!task) {
-        reply.code(400).send({ error: 'a task needs a title, and the board takes 500 at most' });
+        reply.code(400).send({
+          error: 'a task needs a title, the board takes 500 at most, and Linear must accept it',
+        });
         return;
       }
       reply.send({ task });

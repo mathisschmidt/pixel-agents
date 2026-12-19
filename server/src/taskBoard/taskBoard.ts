@@ -3,11 +3,16 @@
  * (both surfaces, several of either) and hand-editable. The ONE owner of the file: every
  * change goes through changeTasks, which writes it and broadcasts the whole board, so every
  * office, and the TaskDispatcher listening to the same broadcasts, follows.
+ *
+ * Or, when a RemoteTaskBoard is set (the standalone server linked to Linear), the tasks live
+ * THERE: the board here is a mirror the remote refreshes (replaceTasks), tasks.json is neither
+ * read nor written, and every change made here (the dispatcher's claims and settlements, an
+ * office's edits) still goes through changeTasks, which sends it on to the remote.
  */
 
 import { isRecord } from '../../../core/src/isRecord.js';
 import { newLocalId } from '../../../core/src/localId.js';
-import type { Task, TasksLoaded, TaskState } from '../../../core/src/messages.js';
+import type { LinearBoard, Task, TasksLoaded, TaskState } from '../../../core/src/messages.js';
 import {
   MAX_ROLE_LENGTH,
   MAX_TASK_DETAILS_LENGTH,
@@ -26,6 +31,38 @@ import {
 
 type Broadcast = (message: Record<string, unknown>) => void;
 
+/** A board that lives in another tool (a Linear team). */
+export interface RemoteTaskBoard {
+  /** Send on a change made here: the tasks before and after it (only the ones whose state,
+   *  agent, title or details changed matter). */
+  push(before: readonly Task[], after: readonly Task[]): void;
+  /** Create a task there (an office's form, the task command). It shows up on the board
+   *  with the next refresh. The task, or null when it could not be created. */
+  create(input: { title: string; details: string; role?: string }): Promise<Task | null>;
+  /** Take a task off the board there. */
+  remove(id: string): Promise<boolean>;
+  /** What the offices show of where the board lives (null until it is set up). */
+  describe(): LinearBoard | null;
+}
+
+let remote: RemoteTaskBoard | null = null;
+
+/** Keep the board in `board` from now on (set once, at startup). The mirror starts empty,
+ *  until the remote's first replaceTasks. */
+export function setRemoteTaskBoard(board: RemoteTaskBoard): void {
+  remote = board;
+  tasksFile.set([]);
+}
+
+/** The remote's view of the board, as it fetched it: cached and broadcast (only when it
+ *  differs from what the offices have). Nothing is sent back. */
+export function replaceTasks(broadcast: Broadcast, tasks: Task[], force = false): boolean {
+  if (!force && JSON.stringify(tasks) === JSON.stringify(getTasks())) return false;
+  tasksFile.set(tasks);
+  broadcast({ ...tasksLoadedMessage() });
+  return true;
+}
+
 /** tasks.json. Absent means an empty board. */
 const tasksFile = cachedJsonFile<Task[]>({
   fileName: TASKS_FILE_NAME,
@@ -40,7 +77,8 @@ export function getTasks(): readonly Task[] {
 }
 
 export function tasksLoadedMessage(): TasksLoaded {
-  return { type: 'tasksLoaded', tasks: [...getTasks()] };
+  const linear = remote?.describe() ?? null;
+  return { type: 'tasksLoaded', tasks: [...getTasks()], ...(linear ? { linear } : {}) };
 }
 
 /**
@@ -52,16 +90,20 @@ export function changeTasks(
   broadcast: Broadcast,
   change: (tasks: Task[]) => Task[] | null,
 ): boolean {
-  const next = change(getTasks().map((t) => ({ ...t })));
+  const before = getTasks();
+  const next = change(before.map((t) => ({ ...t })));
   if (!next) return false;
-  try {
-    writeJsonAtomic(tasksFile.path(), next);
-  } catch (err) {
-    console.error('[Pixel Agents] Failed to write tasks:', err);
-    return false;
+  if (!remote) {
+    try {
+      writeJsonAtomic(tasksFile.path(), next);
+    } catch (err) {
+      console.error('[Pixel Agents] Failed to write tasks:', err);
+      return false;
+    }
   }
   tasksFile.set(next);
   broadcast({ ...tasksLoadedMessage() });
+  remote?.push(before, next);
   return true;
 }
 
@@ -88,14 +130,29 @@ export function newTask(input: unknown, now = Date.now()): Task | null {
   return task;
 }
 
-/** Put a new task on the board. The task, or null when it is not one or the board is full. */
+/** Put a new task on tasks.json's board. The task, or null when it is not one or the board
+ *  is full. (A remote board creates its tasks itself: createTask.) */
 export function addTask(broadcast: Broadcast, input: unknown): Task | null {
+  if (remote) return null;
   const task = newTask(input);
   if (!task) return null;
   const added = changeTasks(broadcast, (tasks) =>
     tasks.length >= MAX_TASKS ? null : [...tasks, task],
   );
   return added ? task : null;
+}
+
+/** Put a new task on the board, wherever it lives: on a remote board it is created there and
+ *  shows up with its next refresh. The task, or null when it is not one or was refused. */
+export async function createTask(broadcast: Broadcast, input: unknown): Promise<Task | null> {
+  if (!remote) return addTask(broadcast, input);
+  const task = newTask(input);
+  if (!task || getTasks().length >= MAX_TASKS) return null;
+  return remote.create({
+    title: task.title,
+    details: task.details,
+    ...(task.role ? { role: task.role } : {}),
+  });
 }
 
 /**
@@ -138,8 +195,9 @@ export function updateTask(
   });
 }
 
-/** Take a task off the board. */
+/** Take a task off the board (on a remote board: there too). */
 export function removeTask(broadcast: Broadcast, id: string): boolean {
+  if (remote && getTasks().some((t) => t.id === id)) void remote.remove(id);
   return changeTasks(broadcast, (tasks) =>
     tasks.some((t) => t.id === id) ? tasks.filter((t) => t.id !== id) : null,
   );
@@ -156,7 +214,9 @@ export function handleTaskClientMessage(
 ): boolean {
   switch (msg.type) {
     case 'addTask':
-      addTask(broadcast, msg);
+      void createTask(broadcast, msg).catch((err: unknown) =>
+        console.error('[Pixel Agents] Failed to add a task:', err),
+      );
       return true;
     case 'updateTask':
       if (typeof msg.id === 'string') updateTask(broadcast, msg.id, msg);
@@ -169,9 +229,11 @@ export function handleTaskClientMessage(
   }
 }
 
-/** Follow tasks.json when another process (the other surface, a hand edit) changes it. */
+/** Follow tasks.json when another process (the other surface, a hand edit) changes it. A
+ *  remote board never reads it. */
 export function watchTasks(broadcast: Broadcast): JsonFileWatcher {
   return watchJsonFile(tasksFile.path(), 'tasks', (value) => {
+    if (remote) return;
     const tasks = parseTasks(value);
     if (!tasks) return;
     tasksFile.set(tasks);

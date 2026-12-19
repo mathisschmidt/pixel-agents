@@ -63,7 +63,12 @@ function setup(
   const dispatcher = new TaskDispatcher(store, delivery, {
     rolesOf: (id) => [roles[id] ?? []].flat().filter(Boolean),
     characterOf: (id) => palettes[id],
-    charactersFor: (role) => characters[normalizeRole(role)] ?? [],
+    // Every need's characters (a ticket's labels: all of them); none = any role's.
+    charactersFor: (needs) => {
+      const lists = needs.map((n) => characters[normalizeRole(n)] ?? []);
+      const all = [...new Set(Object.values(characters).flat())];
+      return lists.length === 0 ? all : all.filter((p) => lists.every((l) => l.includes(p)));
+    },
     pickupDelayMs: PICKUP,
     bootDelayMs: BOOT,
   });
@@ -71,7 +76,16 @@ function setup(
     store.broadcast({ type: 'agentStatus', id, status, awaitingInput });
   const add = (title: string, role?: string) =>
     addTask((m) => store.broadcast(m), { title, role })!;
-  return { store, dispatcher, delivered, launched, woken, status, add };
+  /** A task as a Linear ticket puts it on the board: needing every one of `labels`. */
+  const addTicket = (title: string, labels: string[]) => {
+    const task = addTask((m) => store.broadcast(m), { title })!;
+    changeTasks(
+      (m) => store.broadcast(m),
+      (tasks) => tasks.map((t) => (t.id === task.id ? { ...t, labels } : t)),
+    );
+    return task;
+  };
+  return { store, dispatcher, delivered, launched, woken, status, add, addTicket };
 }
 
 const stateOf = (id: string) => getTasks().find((t) => t.id === id);
@@ -295,6 +309,51 @@ describe('TaskDispatcher', () => {
     // the fresh session gets it again, from the start
     expect(delivered.map((d) => d.id)).toEqual([1, 1]);
     expect(stateOf(task.id)).toMatchObject({ state: 'doing', agentId: 1 });
+    dispatcher.dispose();
+  });
+
+  it('hands a labelled ticket only to an agent whose roles hold every label', async () => {
+    const { store, dispatcher, delivered, status, addTicket } = setup({
+      1: 'dev',
+      2: ['dev', 'pixel'],
+    });
+    agent(store, 1);
+    agent(store, 2);
+    status(1, 'waiting');
+    status(2, 'waiting');
+    const ticket = addTicket('Fix the sprite', ['Dev', 'Pixel']);
+    await vi.advanceTimersByTimeAsync(BOOT + PICKUP);
+    expect(delivered.map((d) => d.id)).toEqual([2]);
+    expect(stateOf(ticket.id)).toMatchObject({ state: 'doing', agentId: 2 });
+
+    // "dev" alone: any dev.
+    addTicket('Bump a dependency', ['dev']);
+    await vi.advanceTimersByTimeAsync(PICKUP);
+    expect(delivered.map((d) => d.id)).toEqual([2, 1]);
+    dispatcher.dispose();
+  });
+
+  it('launches a character fitting every label when no agent in the office takes the ticket', async () => {
+    const { dispatcher, launched, addTicket } = setup(
+      {},
+      { launch: true, characters: { dev: [3, 4], pixel: [4] } },
+    );
+    const ticket = addTicket('Fix the sprite', ['dev', 'pixel']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(launched.map((l) => l.palette)).toEqual([4]);
+    expect(launched[0].prompt).toContain('Fix the sprite');
+    expect(stateOf(ticket.id)?.state).toBe('doing');
+    dispatcher.dispose();
+  });
+
+  it('launches a character with a role for a task needing none, when no agent is free', async () => {
+    const { dispatcher, launched, add } = setup(
+      {},
+      { launch: true, characters: { reviewer: [7] } },
+    );
+    add('Anything');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(launched.map((l) => l.palette)).toEqual([7]);
     dispatcher.dispose();
   });
 

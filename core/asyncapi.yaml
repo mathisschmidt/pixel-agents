@@ -1219,10 +1219,13 @@ components:
 
     TasksLoaded:
       description: |
-        Every task on the task board (~/.pixel-agents/tasks.json, shared by every office on
-        the host), oldest first. Sent on `webviewReady`, and broadcast after every change:
-        a task added, edited, moved or removed in an office or through POST /api/tasks, an
-        agent picking one up or finishing it, or another process rewriting the file.
+        Every task on the task board, oldest first: ~/.pixel-agents/tasks.json (shared by
+        every office on the host), or, when the standalone server is linked to Linear, the
+        tickets of its Linear team the office works (To do and unclaimed, claimed by one of
+        the cast, or done by one lately). Sent on `webviewReady`, and broadcast after every
+        change: a task added, edited, moved or removed in an office or through POST
+        /api/tasks, an agent picking one up or finishing it, another process rewriting the
+        file, or a Linear poll that found the team's tickets changed.
       type: object
       additionalProperties: false
       required: [type, tasks]
@@ -1233,6 +1236,23 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Task'
+        linear:
+          $ref: '#/components/schemas/LinearBoard'
+
+    LinearBoard:
+      description: |
+        Present when the board lives in a Linear team: the office shows it as a simple view
+        of that team (each ticket opens in Linear).
+      type: object
+      additionalProperties: false
+      required: [team]
+      properties:
+        team:
+          type: string
+          description: The team's key ("PIX").
+        url:
+          type: string
+          description: The team's issues in Linear.
 
     CardOrderLoaded:
       description: |
@@ -2768,6 +2788,20 @@ components:
         role:
           type: string
           description: The role it needs (a character's role). Absent = any agent with a role.
+        labels:
+          type: array
+          description: |
+            A Linear ticket's labels (those outside the Agent group). When present they
+            replace `role`: a character takes the task only if its roles hold every one of
+            them. Empty = any agent with a role.
+          items:
+            type: string
+        ref:
+          type: string
+          description: The ticket's identifier in the tracker the board lives in ("PIX-12").
+        url:
+          type: string
+          description: The ticket's page in that tracker.
         state:
           $ref: '#/components/schemas/TaskState'
         agentId:
@@ -3014,12 +3048,19 @@ components:
             gives those `char-<index>`.
         name:
           type: string
+        nickname:
+          type: string
+          description: |
+            A short name for the character (at most 24 characters), used where the full name
+            is too long: on a Linear board it is the label in the Agent group that says which
+            character works a ticket. Absent = the name stands in.
         roles:
           type: array
           description: |
             What the character is for, in the user's words ("frontend", "reviewer"), one or
             more. An agent wearing a character with roles works the task board, taking the
-            tasks of any of them; one without never gets a task.
+            tasks every one of whose labels (or whose role) it has; one without never gets a
+            task.
           items:
             type: string
         role:

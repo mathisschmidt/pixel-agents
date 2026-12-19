@@ -24,8 +24,21 @@ export const MAX_TASK_DETAILS_LENGTH = 8000;
 export const MAX_ROLE_LENGTH = 60;
 /** The most roles a character keeps. */
 export const MAX_CHARACTER_ROLES = 12;
+/** Longest nickname kept (it names the character on a ticket, so it stays short). */
+export const MAX_NICKNAME_LENGTH = 24;
 
 const TASK_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** Longest ticket link kept. */
+const MAX_TASK_URL_LENGTH = 500;
+
+/** Whether `url` is an https link (the only kind a ticket's page is opened from). */
+export function isWebUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 const isState = (value: unknown): value is TaskState =>
   (TASK_STATES as readonly unknown[]).includes(value);
@@ -58,21 +71,46 @@ export function cleanRoles(roles: unknown): string[] {
   return out;
 }
 
-/** Whether an agent whose character has `agentRoles` may take a task needing `taskRole`.
- *  An agent without a role never takes a task; a task without one goes to any agent with one;
- *  a task with one goes to an agent having it among its roles. */
-export function roleTakes(agentRoles: Roles, taskRole: string | undefined): boolean {
+/** What a task needs of the character that takes it: a Linear ticket's labels, else the
+ *  board's single role; empty when it names none. Normalized, one entry per label. */
+export function taskNeeds(task: Pick<Task, 'role' | 'labels'>): string[] {
+  const needs = task.labels ?? (task.role === undefined ? [] : [task.role]);
+  return [...new Set(needs.map(normalizeRole).filter(Boolean))];
+}
+
+/**
+ * Whether an agent whose character has `agentRoles` may take a task needing `needs` (a role,
+ * several labels, or none). An agent without a role never takes a task; a task needing
+ * nothing goes to any agent with a role; otherwise the agent must have EVERY one of them: a
+ * ticket labelled "dev" and "pixel" goes only to a dev of the Pixel project, one labelled
+ * "dev" alone to any dev.
+ */
+export function rolesTake(agentRoles: Roles, needs: Roles): boolean {
   const agent = cleanRoles(agentRoles).map(normalizeRole);
   if (agent.length === 0) return false;
-  const task = normalizeRole(taskRole);
-  return !task || agent.includes(task);
+  const list = typeof needs === 'string' ? [needs] : (needs ?? []);
+  return list.every((need) => {
+    const key = normalizeRole(need);
+    return !key || agent.includes(key);
+  });
+}
+
+/** Whether an agent whose character has `agentRoles` may take a task needing `taskRole`
+ *  (one role, or none). */
+export function roleTakes(agentRoles: Roles, taskRole: string | undefined): boolean {
+  return rolesTake(agentRoles, taskRole);
+}
+
+/** Whether an agent whose character has `agentRoles` may take `task`. */
+export function takesTask(agentRoles: Roles, task: Pick<Task, 'role' | 'labels'>): boolean {
+  return rolesTake(agentRoles, taskNeeds(task));
 }
 
 /** The task an agent with `agentRoles` takes next: the oldest To do one it may take. */
 export function nextTaskFor(tasks: readonly Task[], agentRoles: Roles): Task | null {
   let next: Task | null = null;
   for (const task of tasks) {
-    if (task.state !== 'todo' || !roleTakes(agentRoles, task.role)) continue;
+    if (task.state !== 'todo' || !takesTask(agentRoles, task)) continue;
     if (!next || task.createdAt < next.createdAt) next = task;
   }
   return next;
@@ -88,7 +126,9 @@ export function taskOf(tasks: readonly Task[], agentId: number): Task | null {
 
 /** What the office types into an agent's terminal to hand it a task. */
 export function taskPrompt(task: Task): string {
-  const lines = [`Task from the Pixel Agents board: ${task.title}`];
+  const from = task.ref ? `Linear ticket ${task.ref}` : 'Task from the Pixel Agents board';
+  const lines = [`${from}: ${task.title}`];
+  if (task.url) lines.push(task.url);
   if (task.details.trim()) lines.push('', task.details.trim());
   lines.push(
     '',
@@ -123,6 +163,11 @@ export function parseTask(value: unknown): Task | null {
   };
   const role = text(value.role, MAX_ROLE_LENGTH);
   if (role) task.role = role;
+  // A Linear ticket's: the labels it needs, its identifier and its page (https only).
+  if (Array.isArray(value.labels)) task.labels = cleanRoles(value.labels);
+  if (typeof value.ref === 'string' && TASK_ID_RE.test(value.ref)) task.ref = value.ref;
+  const url = text(value.url, MAX_TASK_URL_LENGTH);
+  if (url && isWebUrl(url)) task.url = url;
   const working = value.state === 'doing' || value.state === 'waiting';
   if (working && typeof value.agentId === 'number' && Number.isInteger(value.agentId)) {
     task.agentId = value.agentId;
@@ -191,4 +236,22 @@ export function parseQuickTasks(value: unknown): QuickTask[] | null {
     quickTasks.push(quick);
   }
   return quickTasks;
+}
+
+// ── Nicknames ───────────────────────────────────────────────
+
+/** A nickname as a character keeps it: one line, single spaces, at most MAX_NICKNAME_LENGTH;
+ *  empty when there is none. */
+export function cleanNickname(nickname: unknown): string {
+  if (typeof nickname !== 'string') return '';
+  return nickname.trim().replace(/\s+/g, ' ').slice(0, MAX_NICKNAME_LENGTH).trim();
+}
+
+/** What a character is called where space is short: its nickname, else its name, else
+ *  `fallback`. */
+export function shortName(
+  profile: { nickname?: string; name?: string } | undefined,
+  fallback: string,
+): string {
+  return cleanNickname(profile?.nickname) || cleanNickname(profile?.name) || fallback;
 }

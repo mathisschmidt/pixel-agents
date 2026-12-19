@@ -18,7 +18,7 @@ import type {
   CharacterPixelEdits,
   CharacterProfile as GeneratedCharacterProfile,
 } from './messages.js';
-import { cleanRoles } from './tasks.js';
+import { cleanNickname, cleanRoles } from './tasks.js';
 
 /**
  * The profile shapes are the wire contract's (core/asyncapi.yaml, generated into messages.ts):
@@ -60,7 +60,7 @@ export const DEFAULT_EYE_ROWS: EyeRows = 'bottom';
 export type CharacterProfile = Omit<GeneratedCharacterProfile, 'eyeRows'> & { eyeRows?: EyeRows };
 
 /** The generated profile's string fields that aren't part ids. */
-type NonSlotString = 'id' | 'name' | 'role' | 'directory' | 'eyeShape' | 'eyeRows';
+type NonSlotString = 'id' | 'name' | 'nickname' | 'role' | 'directory' | 'eyeShape' | 'eyeRows';
 type GeneratedSlot = {
   [K in keyof GeneratedCharacterProfile]-?: GeneratedCharacterProfile[K] extends string | undefined
     ? K extends NonSlotString
@@ -99,10 +99,11 @@ const CHARACTER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A fresh character id. */
 export const newCharacterId = (): string => newLocalId('c', 6);
-/** Every profile field that holds a string besides the body (name, the legacy single role,
- *  its Directory, eye shape, part ids). */
+/** Every profile field that holds a string besides the body (name, nickname, the legacy
+ *  single role, its Directory, eye shape, part ids). */
 const STRING_FIELDS = [
   'name',
+  'nickname',
   'role',
   'directory',
   'eyeShape',
@@ -196,11 +197,11 @@ export function parseCharacterProfiles(value: unknown): CharacterProfile[] | nul
 
 /**
  * `profile` with its roles as a character keeps them (cleanRoles), the single `role` older
- * profiles stored folded in, and an empty Directory dropped; the same object when there is
- * nothing to change.
+ * profiles stored folded in, its nickname cleaned (cleanNickname, dropped when empty) and an
+ * empty Directory dropped; the same object when there is nothing to change.
  */
 function withCleanRoles(profile: CharacterProfile): CharacterProfile {
-  const { role, roles, directory } = profile;
+  const { role, roles, directory, nickname } = profile;
   const clean = cleanRoles([...(roles ?? []), ...(role === undefined ? [] : [role])]);
   const rolesKept =
     role === undefined &&
@@ -208,7 +209,9 @@ function withCleanRoles(profile: CharacterProfile): CharacterProfile {
       ? clean.length === 0
       : roles.length === clean.length && roles.every((r, i) => r === clean[i]));
   const directoryKept = directory === undefined || directory.trim() === directory;
-  if (rolesKept && directoryKept && directory !== '') return profile;
+  const shortName = cleanNickname(nickname);
+  const nicknameKept = nickname === undefined || (shortName !== '' && shortName === nickname);
+  if (rolesKept && directoryKept && nicknameKept && directory !== '') return profile;
   const next: CharacterProfile = { ...profile };
   delete next.role;
   if (clean.length > 0) next.roles = clean;
@@ -216,6 +219,8 @@ function withCleanRoles(profile: CharacterProfile): CharacterProfile {
   const home = directory?.trim();
   if (home) next.directory = home;
   else delete next.directory;
+  if (shortName) next.nickname = shortName;
+  else delete next.nickname;
   return next;
 }
 

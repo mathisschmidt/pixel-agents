@@ -38,7 +38,8 @@ export default [
     },
   },
   {
-    files: ['adapters/vscode/constants.ts'],
+    // Constants files: where colour literals belong (server: a Linear workflow state's colour).
+    files: ['adapters/vscode/constants.ts', 'server/src/constants.ts'],
     rules: {
       'pixel-agents/no-inline-colors': 'off',
     },

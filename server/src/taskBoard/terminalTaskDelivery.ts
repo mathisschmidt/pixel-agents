@@ -8,6 +8,7 @@
 
 import { charactersForRole, directoryOf } from '../../../core/src/characterDirectories.js';
 import type { HookProvider } from '../../../core/src/provider.js';
+import type { Roles } from '../../../core/src/tasks.js';
 import type { AgentRuntime } from '../agentRuntime.js';
 import type { AgentStateStore } from '../agentStateStore.js';
 import { getCharacterProfiles } from '../characterProfilesStore.js';
@@ -29,16 +30,17 @@ export interface TerminalTaskDeliveryDeps {
 }
 
 /**
- * Where an agent wearing `palette` is launched for a task needing `role`: the character's
- * Directory; for a global character, the one Directory every attached character of that role
- * belongs to, when they all belong to one; else the server's own directory (undefined).
+ * Where an agent wearing `palette` is launched for a task needing `needs` (a role, or a
+ * ticket's labels): the character's Directory; for a global character, the one Directory every
+ * attached character fitting the task belongs to, when they all belong to one; else the
+ * server's own directory (undefined).
  */
-export function directoryForCharacter(palette: number, role: string): string | undefined {
+export function directoryForCharacter(palette: number, needs: Roles): string | undefined {
   const profiles = getCharacterProfiles();
   const own = directoryOf(profiles[palette]);
   if (own !== undefined) return own;
   const homes = new Map<string, string>();
-  for (const p of charactersForRole(profiles, role)) {
+  for (const p of charactersForRole(profiles, needs)) {
     const home = directoryOf(profiles[p]);
     if (home !== undefined) homes.set(normalizeDirectoryPath(home), home);
   }
@@ -66,12 +68,12 @@ export function terminalTaskDelivery(deps: TerminalTaskDeliveryDeps): TaskDelive
         agentId,
         { prompt, bypassPermissions: deps.bypassPermissions() },
       ),
-    launch: (palette, prompt, role) => {
+    launch: (palette, prompt, needs) => {
       if (!ptyManager.isAvailable()) return null;
       return launchStandaloneAgent(
         { store: deps.store, runtime: deps.runtime, ptyManager, provider: deps.provider },
         {
-          directoryPath: directoryForCharacter(palette, role),
+          directoryPath: directoryForCharacter(palette, needs),
           bypassPermissions: deps.bypassPermissions(),
           palette,
           prompt,

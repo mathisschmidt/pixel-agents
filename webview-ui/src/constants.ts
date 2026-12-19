@@ -940,6 +940,16 @@ export const TASK_COLUMNS = [
   { state: 'waiting', label: 'Waiting for you' },
   { state: 'done', label: 'Done' },
 ] as const;
+/** The same columns on a board kept in Linear: named after the team's workflow states. */
+export const LINEAR_TASK_COLUMNS = [
+  { state: 'todo', label: 'Todo' },
+  { state: 'doing', label: 'In Progress' },
+  { state: 'waiting', label: 'Blocked' },
+  { state: 'done', label: 'Done' },
+] as const;
+/** How often the server reads the Linear team (said on the board; the server's own constant
+ *  is LINEAR_POLL_INTERVAL_MS). */
+export const LINEAR_POLL_SECONDS = 30;
 /** A column's accent, by task state. */
 export const TASK_STATE_COLORS = {
   todo: '#e0b84a',

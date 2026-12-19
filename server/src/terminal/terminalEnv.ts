@@ -1,5 +1,8 @@
 import type { HookProvider } from '../../../core/src/provider.js';
-import { TERMINAL_DEFAULT_LANG, TERMINAL_TERM_NAME } from '../constants.js';
+import { LINEAR_API_KEY_ENV, TERMINAL_DEFAULT_LANG, TERMINAL_TERM_NAME } from '../constants.js';
+
+/** Variables the office reads for itself and never hands to an agent's terminal. */
+const OFFICE_ONLY_ENV: ReadonlySet<string> = new Set([LINEAR_API_KEY_ENV]);
 
 /**
  * The environment a terminal runs with: the one asked for, with TERM set
@@ -28,6 +31,7 @@ export function inheritedEnv(
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined || provider.isInheritedSessionEnv?.(key)) continue;
+    if (OFFICE_ONLY_ENV.has(key)) continue; // the office's secrets, not the agents'
     env[key] = value;
   }
   return env;

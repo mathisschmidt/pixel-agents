@@ -7,6 +7,9 @@
  * Nothing here changes the board itself: every action is a message (addTask, updateTask,
  * removeTask, launchTaskWriter) and the board redraws from the server's tasksLoaded, so every
  * office shows the same board.
+ *
+ * When the board lives in Linear (tasksLoaded names the team), it is a simple view of the
+ * team instead (LinearBoardView): the tickets, each opening in Linear, and one line to add one.
  */
 
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
@@ -18,6 +21,7 @@ import {
   MAX_TASK_DETAILS_LENGTH,
   MAX_TASK_TITLE_LENGTH,
   normalizeRole,
+  taskNeeds,
 } from '../../../core/src/tasks.js';
 import { useCast } from '../characters/castStore.js';
 import { ArmedButton } from '../characters/ui/ArmedButton.js';
@@ -29,7 +33,8 @@ import { PixelText } from '../components/ui/PixelText.js';
 import { TASK_COLUMNS, TASK_STATE_COLORS } from '../constants.js';
 import { timeAgo } from '../conversations/timeAgo.js';
 import { transport } from '../transport/index.js';
-import { useQuickTasks, useTasks } from './taskStore.js';
+import { LinearBoardView } from './LinearBoardView.js';
+import { useLinearBoard, useQuickTasks, useTasks } from './taskStore.js';
 
 /** The room a task board stands in (a layout Area) and its role: the board is that room's. */
 export interface TaskBoardRoom {
@@ -69,6 +74,7 @@ export function TaskBoardModal({
   agentOf,
 }: TaskBoardModalProps) {
   const tasks = useTasks();
+  const linear = useLinearBoard();
   const quickTasks = useQuickTasks();
   const cast = useCast();
   const [title, setTitle] = useState('');
@@ -92,7 +98,7 @@ export function TaskBoardModal({
     setOpenTaskId(null);
   }, [isOpen, room, roomRole]);
   const shownTasks = filter
-    ? tasks.filter((t) => normalizeRole(t.role) === normalizeRole(filter))
+    ? tasks.filter((t) => taskNeeds(t).includes(normalizeRole(filter)))
     : tasks;
 
   // The roles the cast has, one spelling each: what a task can be put up for.
@@ -167,15 +173,17 @@ export function TaskBoardModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={room ? `Task board · ${room.name}` : 'Task board'}
+      title={`${room ? `Task board · ${room.name}` : 'Task board'}${linear ? ` · Linear ${linear.team}` : ''}`}
       className="w-[min(1100px,100%)]"
     >
       <div data-testid="task-board" className="flex flex-col gap-10 px-10 pb-6">
-        <p className="text-sm text-text-muted">
-          An agent whose character has a task's role picks it up once it is done with its turn, and
-          a role nobody in the office has gets an agent. Give characters a role in the Characters
-          view.
-        </p>
+        {!linear && (
+          <p className="text-sm text-text-muted">
+            An agent whose character has a task's role picks it up once it is done with its turn,
+            and a role nobody in the office has gets an agent. Give characters a role in the
+            Characters view.
+          </p>
+        )}
         {room && !roomRole && (
           <p className="text-sm text-text-muted m-0" data-testid="task-board-room">
             This board stands in the {room.name} room, which has no role yet: give it one in the
@@ -211,7 +219,18 @@ export function TaskBoardModal({
           ))}
         </div>
 
-        {!openTask && (
+        {linear && (
+          <LinearBoardView
+            key={roomRole}
+            linear={linear}
+            tasks={shownTasks}
+            roles={roles}
+            defaultRole={roomRole}
+            agentOf={agentOf}
+          />
+        )}
+
+        {!linear && !openTask && (
           <QuickTaskBar
             quickTasks={quickTasks}
             editing={editQuick}
@@ -225,7 +244,7 @@ export function TaskBoardModal({
           />
         )}
 
-        {!openTask && (
+        {!linear && !openTask && (
           <form
             onSubmit={add}
             aria-label="New task"
@@ -317,7 +336,7 @@ export function TaskBoardModal({
           </form>
         )}
 
-        {openTask ? (
+        {linear ? null : openTask ? (
           <TaskDetail
             key={openTask.id}
             task={openTask}

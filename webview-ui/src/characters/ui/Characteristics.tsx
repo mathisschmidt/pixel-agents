@@ -1,10 +1,11 @@
 /**
- * The Characteristics tab: what a character IS, beside the tabs for how it looks. Its name,
- * its roles (it takes the task board's tasks of any of them), its Directory (global, or one
+ * The Characteristics tab: what a character IS, beside the tabs for how it looks. Its name and
+ * nickname (the short name a Linear ticket shows for it), its roles (it takes the task
+ * board's tasks whose every label it has), its Directory (global, or one
  * Directory, where alone it is offered and launched), its skills, and whether it is at work
  * in the office now (one character runs one session at a time).
  *
- * Name, roles and Directory are part of the profile: they change the draft, saved with the
+ * Name, nickname, roles and Directory are part of the profile: they change the draft, saved with the
  * rest by Save. Skills are the library's (character-skills.json), set at once by id.
  */
 
@@ -14,7 +15,12 @@ import { directoryOf } from '../../../../core/src/characterDirectories.js';
 import type { CharacterProfile } from '../../../../core/src/characterProfiles.js';
 import { officeMcpsFor } from '../../../../core/src/mcp.js';
 import { MAX_SKILLS_PER_CHARACTER } from '../../../../core/src/skills.js';
-import { cleanRoles, MAX_ROLE_LENGTH, normalizeRole } from '../../../../core/src/tasks.js';
+import {
+  cleanRoles,
+  MAX_NICKNAME_LENGTH,
+  MAX_ROLE_LENGTH,
+  normalizeRole,
+} from '../../../../core/src/tasks.js';
 import { PixelIcon } from '../../components/ui/PixelIcon.js';
 import { McpLight } from '../../mcp/McpModal.js';
 import { openMcpPanel, useMcp } from '../../mcp/mcpStore.js';
@@ -83,10 +89,33 @@ export function CharacteristicsPanel() {
       </section>
 
       <section className="chv-colors">
+        <h2>Nickname</h2>
+        <p className="chv-hint">
+          A short name. On a Linear board it is the label that shows which character works a ticket.
+          Empty: its name.
+        </p>
+        <input
+          className="chv-field"
+          value={profile.nickname ?? ''}
+          placeholder={profile.name?.trim() || `char_${cast.current}`}
+          maxLength={MAX_NICKNAME_LENGTH}
+          aria-label="Nickname"
+          data-testid="character-nickname"
+          onChange={(e) => {
+            const nickname = e.target.value;
+            edit((draft) => {
+              if (nickname.trim()) draft.nickname = nickname;
+              else delete draft.nickname;
+            });
+          }}
+        />
+      </section>
+
+      <section className="chv-colors">
         <h2>Roles</h2>
         <p className="chv-hint">
-          It takes the task board&apos;s tasks for any of its roles. Without one, it never gets a
-          task.
+          It takes the task board&apos;s tasks whose every label (or role) it has: a ticket labelled
+          dev and pixel goes to a dev of pixel. Without a role, it never gets a task.
         </p>
         <RoleChips roles={roles} onChange={(next) => edit((draft) => setRoles(draft, next))} />
         <datalist id={ROLE_LIST_ID}>

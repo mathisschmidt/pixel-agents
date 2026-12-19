@@ -279,6 +279,43 @@ export const TASK_PICKUP_DELAY_MS = 2_500;
 /** Between pasting a task into a terminal and pressing Enter: a TUI reads the paste first. */
 export const TASK_PROMPT_SUBMIT_DELAY_MS = 150;
 
+// ── Task board on Linear (standalone) ───────────────────────
+/** The Linear personal API key (Settings > Security & access in Linear). Set: the board lives
+ *  in Linear. Kept from the agents' terminals: it is the office's, not theirs. */
+export const LINEAR_API_KEY_ENV = 'PIXEL_AGENTS_LINEAR_API_KEY';
+/** The Linear team whose tickets the office works: its key ("PIX") or name. Unset: the
+ *  workspace's only team. */
+export const LINEAR_TEAM_ENV = 'PIXEL_AGENTS_LINEAR_TEAM';
+/** The same two settings in a file of the data folder ({ "apiKey", "team" }), for an office
+ *  started without them in its environment. The environment wins. */
+export const LINEAR_CONFIG_FILE_NAME = 'linear.json';
+export const LINEAR_API_URL = 'https://api.linear.app/graphql';
+/** Linear's app, where a team's issues are opened from the office's board. */
+export const LINEAR_APP_URL = 'https://linear.app';
+/** How often the office asks Linear for the team's tickets: one request for the whole office,
+ *  ~120 an hour against an API key's ~2,500. A ticket waits at most this long for a character. */
+export const LINEAR_POLL_INTERVAL_MS = 30_000;
+/** A Linear request that takes longer is given up (the next poll tries again). */
+export const LINEAR_REQUEST_TIMEOUT_MS = 15_000;
+/** After a failed setup (bad key, unknown team, Linear down), how long before trying again. */
+export const LINEAR_SETUP_RETRY_MS = 60_000;
+/** A ticket claimed by a character no agent in the office wears goes back to Todo, but only
+ *  once the office has been up this long (its agents restored and reattached). */
+export const LINEAR_ORPHAN_GRACE_MS = 60_000;
+/** Done tickets stay on the office's board this long after they were completed. */
+export const LINEAR_DONE_WINDOW = '-P7D';
+/** The most tickets one poll reads (open ones, and done ones of the window). */
+export const LINEAR_MAX_ISSUES = 100;
+/** A write to Linear that keeps failing is given up after this many tries (one per poll). */
+export const LINEAR_MAX_WRITE_ATTEMPTS = 3;
+/** The label group whose labels say which character works a ticket, one label per nickname.
+ *  A group takes one label per ticket: one character per ticket. */
+export const LINEAR_AGENT_LABEL_GROUP = 'Agent';
+/** The workflow state a ticket goes to while its character waits on the user. Created in the
+ *  team (as a started state) when it has none. */
+export const LINEAR_BLOCKED_STATE_NAME = 'Blocked';
+export const LINEAR_BLOCKED_STATE_COLOR = '#EB5757';
+
 // ── Agents asleep (standalone) ──────────────────────────────
 /** How long an agent stays Done before the office ends its process (its session stays, and
  *  it wakes for a task or when pressed). `--sleep-after <minutes>`, 0 = never. */

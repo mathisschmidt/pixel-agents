@@ -308,6 +308,7 @@ export interface CharacterProfilesLoaded {
 export interface CharacterProfile {
   id?: string;
   name?: string;
+  nickname?: string;
   roles?: string[];
   role?: string;
   directory?: string;
@@ -612,6 +613,7 @@ export interface ConversationDeleted {
 export interface TasksLoaded {
   type: 'tasksLoaded';
   tasks: Task[];
+  linear?: LinearBoard;
 }
 
 export interface Task {
@@ -619,6 +621,9 @@ export interface Task {
   title: string;
   details: string;
   role?: string;
+  labels?: string[];
+  ref?: string;
+  url?: string;
   state: TaskState;
   agentId?: number;
   createdAt: number;
@@ -626,6 +631,11 @@ export interface Task {
 }
 
 export type TaskState = 'todo' | 'doing' | 'waiting' | 'done';
+
+export interface LinearBoard {
+  team: string;
+  url?: string;
+}
 
 export interface RewardsLoaded {
   type: 'rewardsLoaded';
