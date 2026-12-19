@@ -1,8 +1,14 @@
 import type { HookProvider } from '../../../core/src/provider.js';
-import { LINEAR_API_KEY_ENV, TERMINAL_DEFAULT_LANG, TERMINAL_TERM_NAME } from '../constants.js';
+import {
+  AGENT_ID_ENV,
+  LINEAR_API_KEY_ENV,
+  TERMINAL_DEFAULT_LANG,
+  TERMINAL_TERM_NAME,
+} from '../constants.js';
 
-/** Variables the office reads for itself and never hands to an agent's terminal. */
-const OFFICE_ONLY_ENV: ReadonlySet<string> = new Set([LINEAR_API_KEY_ENV]);
+/** Variables never handed down to an agent's terminal: the office's own secrets, and the
+ *  agent id a server started inside an agent's terminal would otherwise lend every agent. */
+const OFFICE_ONLY_ENV: ReadonlySet<string> = new Set([LINEAR_API_KEY_ENV, AGENT_ID_ENV]);
 
 /**
  * The environment a terminal runs with: the one asked for, with TERM set
@@ -35,6 +41,16 @@ export function inheritedEnv(
     env[key] = value;
   }
   return env;
+}
+
+/** The environment agent `agentId`'s terminal runs with: this process's (inheritedEnv), the
+ *  launch command's own, and the agent's id, by which the task command finds its ticket. */
+export function agentTerminalEnv(
+  provider: Pick<HookProvider, 'isInheritedSessionEnv'>,
+  launchEnv: Readonly<Record<string, string>> | undefined,
+  agentId: number,
+): Record<string, string> {
+  return terminalEnv({ ...inheritedEnv(provider), ...launchEnv, [AGENT_ID_ENV]: String(agentId) });
 }
 
 /** The same markers for a host that hands a terminal only overrides (VS Code's

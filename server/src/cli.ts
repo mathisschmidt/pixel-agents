@@ -64,6 +64,7 @@ import { LinearTaskBoard } from './taskBoard/linear/linearBoard.js';
 import { linearConfig } from './taskBoard/linear/linearConfig.js';
 import { setRemoteTaskBoard, watchTasks } from './taskBoard/taskBoard.js';
 import { TaskDispatcher } from './taskBoard/taskDispatcher.js';
+import { linearTicketBrief } from './taskBoard/taskWriter.js';
 import { terminalTaskDelivery } from './taskBoard/terminalTaskDelivery.js';
 import { AgentSleepScheduler } from './terminal/agentSleep.js';
 import {
@@ -77,6 +78,7 @@ import {
   putAgentToSleep,
   reattachTerminalAgents,
   restoreSleepingAgents,
+  setOfficeBrief,
   sleepForShutdown,
 } from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
@@ -441,7 +443,11 @@ async function main(): Promise<void> {
         broadcast: (message) => store.broadcast(message),
       })
     : undefined;
-  if (linearBoard) setRemoteTaskBoard(linearBoard);
+  if (linearBoard) {
+    setRemoteTaskBoard(linearBoard);
+    // Every agent the office starts learns how to read and comment on its ticket.
+    setOfficeBrief(() => linearTicketBrief(packageRoot));
+  }
   const tasksWatcher = watchTasks((message) => store.broadcast(message));
   const rewardsWatcher = watchRewards((message) => store.broadcast(message));
 

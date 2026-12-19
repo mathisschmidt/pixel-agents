@@ -159,6 +159,21 @@ export const ISSUE_UPDATE_MUTATION = `
   }
 `;
 
+export const TICKET_QUERY = `
+  query PixelAgentsTicket($id: String!, $comments: Int!) {
+    issue(id: $id) {
+      ${ISSUE_FIELDS}
+      comments(first: $comments) { nodes { body createdAt user { name } } }
+    }
+  }
+`;
+
+export const COMMENT_CREATE_MUTATION = `
+  mutation PixelAgentsComment($input: CommentCreateInput!) {
+    commentCreate(input: $input) { success comment { id url } }
+  }
+`;
+
 export const ISSUE_ARCHIVE_MUTATION = `
   mutation PixelAgentsIssueArchive($id: String!) {
     issueArchive(id: $id) { success }
@@ -187,6 +202,18 @@ export interface IssueCreateData {
 }
 export interface IssueUpdateData {
   issueUpdate: { success: boolean; issue: LinearIssue | null };
+}
+export interface LinearComment {
+  body: string;
+  createdAt: string;
+  /** Null for a comment made by an integration. */
+  user: { name: string } | null;
+}
+export interface TicketData {
+  issue: (LinearIssue & { comments: { nodes: LinearComment[] } }) | null;
+}
+export interface CommentCreateData {
+  commentCreate: { success: boolean; comment: { id: string; url: string } | null };
 }
 export interface IssueArchiveData {
   issueArchive: { success: boolean };

@@ -55,3 +55,21 @@ export function taskWriterBrief(packageRoot: string): LaunchBrief {
   ].join('\n');
   return { instructions, allowedCommands: [command] };
 }
+
+/**
+ * What every agent the office starts is told when the board is a Linear team: how to read
+ * the ticket it works (with the comments the user may answer it in) and comment on it,
+ * through the task command, so the office makes the call and its Linear key stays its own.
+ * Both commands may run without asking.
+ */
+export function linearTicketBrief(packageRoot: string): LaunchBrief {
+  const command = `node ${JSON.stringify(taskScriptPath(packageRoot))}`;
+  const instructions = [
+    'You work in the Pixel Agents office, whose task board is a Linear team. When the office',
+    'hands you a Linear ticket, these commands reach that ticket (only the one you work):',
+    `- Read it again, with its comments (the user may answer you there): ${command} ticket`,
+    `- Comment on it (progress, a question for the user, a link): ${command} comment --body "<text>"`,
+    'When you finish a ticket, comment on it in a few lines: what you did, and where.',
+  ].join('\n');
+  return { instructions, allowedCommands: [`${command} ticket`, `${command} comment`] };
+}

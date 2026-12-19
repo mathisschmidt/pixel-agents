@@ -271,6 +271,16 @@ export const SKILL_BUNDLE_PLUGIN_NAME = 'pixel-agents';
 export const TASKS_API_PATH = '/api/tasks';
 /** The task command the task writer runs, bundled beside the hook scripts (dist/hooks/). */
 export const TASK_SCRIPT_NAME = 'pixel-agents-task.js';
+/** Where the task command reads an agent's ticket and comments on it:
+ *  GET <path>/<agentId>, POST <path>/<agentId>/comments. */
+export const TASK_AGENT_API_PATH = '/api/tasks/agent';
+/** Set in every terminal the office starts an agent in: the agent's id, so the task command
+ *  knows whose ticket it means. Never inherited from the server's own environment. */
+export const AGENT_ID_ENV = 'PIXEL_AGENTS_AGENT_ID';
+/** Longest comment an agent may add to its ticket. */
+export const MAX_TASK_COMMENT_LENGTH = 10_000;
+/** The most comments the task command shows with a ticket (the newest ones). */
+export const TICKET_COMMENTS_SHOWN = 30;
 /** A freshly launched agent is handed a task only once its CLI has had time to start. */
 export const TASK_BOOT_DELAY_MS = 4_000;
 /** How long an agent rests after a turn before it picks up a task: the Done bubble shows,

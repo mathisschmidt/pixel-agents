@@ -15,13 +15,17 @@ import {
 import { claudeProvider } from '../src/providers/index.js';
 import {
   addTask,
+  agentTask,
+  agentTicket,
   changeTasks,
+  commentOnAgentTask,
   getTasks,
   handleTaskClientMessage,
   removeTask,
   updateTask,
 } from '../src/taskBoard/taskBoard.js';
-import { taskWriterBrief } from '../src/taskBoard/taskWriter.js';
+import { linearTicketBrief, taskWriterBrief } from '../src/taskBoard/taskWriter.js';
+import { agentTerminalEnv } from '../src/terminal/terminalEnv.js';
 
 const task = (over: Partial<Task>): Task => ({
   id: 't1',
@@ -122,6 +126,26 @@ describe('the board (server/src/taskBoard/taskBoard.ts)', () => {
     expect(broadcast).not.toHaveBeenCalled();
   });
 
+  it('finds the task an agent works, and keeps comments for a board in Linear', async () => {
+    const broadcast = vi.fn();
+    const a = addTask(broadcast, { title: 'Old one' })!;
+    const b = addTask(broadcast, { title: 'Current one' })!;
+    updateTask(broadcast, a.id, { state: 'done', agentId: 4 });
+    expect(agentTask(4)?.id).toBe(a.id); // nothing current: the one it finished
+    updateTask(broadcast, b.id, { state: 'doing', agentId: 4 });
+    expect(agentTask(4)?.id).toBe(b.id);
+    expect(agentTask(9)).toBeUndefined();
+    expect(await agentTicket(4)).toEqual({ task: getTasks()[1], comments: [] });
+    expect(await agentTicket(9)).toBeNull();
+    expect(await commentOnAgentTask(4, 'Done')).toEqual({
+      ok: false,
+      status: 409,
+      error: 'comments need the task board in Linear',
+    });
+    expect(await commentOnAgentTask(9, 'Done')).toMatchObject({ ok: false, status: 404 });
+    expect(await commentOnAgentTask(4, '   ')).toMatchObject({ ok: false, status: 400 });
+  });
+
   it('answers the office messages, and only those', () => {
     const broadcast = vi.fn();
     expect(handleTaskClientMessage({ type: 'addTask', title: 'A' }, broadcast)).toBe(true);
@@ -150,6 +174,25 @@ describe('the task writer and task launches (Claude provider)', () => {
       '--allowedTools',
       'Bash(node "/opt/pixel-agents/dist/hooks/pixel-agents-task.js":*)',
     ]);
+  });
+
+  it('tells every agent on a Linear board how to read and comment on its ticket', () => {
+    const brief = linearTicketBrief('/opt/pixel-agents');
+    const command = 'node "/opt/pixel-agents/dist/hooks/pixel-agents-task.js"';
+    expect(brief.instructions).toContain(`${command} ticket`);
+    expect(brief.instructions).toContain(`${command} comment --body`);
+    expect(brief.allowedCommands).toEqual([`${command} ticket`, `${command} comment`]);
+  });
+
+  it("gives an agent's terminal its id, never the server's own", () => {
+    process.env.PIXEL_AGENTS_AGENT_ID = '99';
+    try {
+      const env = agentTerminalEnv(claudeProvider, { PWD: '/work' }, 7);
+      expect(env.PIXEL_AGENTS_AGENT_ID).toBe('7');
+      expect(env.PWD).toBe('/work');
+    } finally {
+      delete process.env.PIXEL_AGENTS_AGENT_ID;
+    }
   });
 
   it('starts a session on its task: the prompt comes before any tool list', () => {

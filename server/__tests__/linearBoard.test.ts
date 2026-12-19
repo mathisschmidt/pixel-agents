@@ -33,7 +33,9 @@ import {
   updateFor,
 } from '../src/taskBoard/linear/linearTasks.js';
 import {
+  agentTicket,
   changeTasks,
+  commentOnAgentTask,
   createTask,
   getTasks,
   setRemoteTaskBoard,
@@ -48,6 +50,10 @@ interface FakeLinear {
   states: LinearState[];
   labels: LinearLabel[];
   issues: LinearIssue[];
+  comments: {
+    issueId: string;
+    node: { body: string; createdAt: string; user: { name: string } | null };
+  }[];
   calls: { op: string; variables: Record<string, unknown> }[];
   /** Hold the next board read until released (a poll crossing a write). */
   holdNextRead(): () => void;
@@ -83,6 +89,7 @@ function fakeLinear(opts: { withBlocked?: boolean; withAgentGroup?: boolean } = 
     });
   }
   const issues: LinearIssue[] = [];
+  const comments: FakeLinear['comments'] = [];
   const calls: FakeLinear['calls'] = [];
   let held: Promise<void> | null = null;
   const stateOf = (stateId: string) => {
@@ -159,6 +166,31 @@ function fakeLinear(opts: { withBlocked?: boolean; withAgentGroup?: boolean } = 
         }
         return { issueUpdate: { success: true, issue: snapshot(issue) } };
       }
+      case 'PixelAgentsTicket': {
+        const issue = issues.find((i) => i.id === variables.id);
+        if (!issue) return { issue: null };
+        return {
+          issue: {
+            ...snapshot(issue),
+            comments: { nodes: comments.filter((c) => c.issueId === issue.id).map((c) => c.node) },
+          },
+        };
+      }
+      case 'PixelAgentsComment': {
+        const input = variables.input as { issueId: string; body: string };
+        const node = {
+          body: input.body,
+          createdAt: new Date(5000 + comments.length).toISOString(),
+          user: { name: 'Mathis' },
+        };
+        comments.push({ issueId: input.issueId, node });
+        return {
+          commentCreate: {
+            success: true,
+            comment: { id: id('cm'), url: `https://linear.app/acme/comment/${comments.length}` },
+          },
+        };
+      }
       case 'PixelAgentsIssueArchive': {
         const at = issues.findIndex((i) => i.id === variables.id);
         issues.splice(at, 1);
@@ -174,6 +206,7 @@ function fakeLinear(opts: { withBlocked?: boolean; withAgentGroup?: boolean } = 
     states,
     labels,
     issues,
+    comments,
     calls,
     holdNextRead() {
       let release!: () => void;
@@ -554,6 +587,48 @@ describe('Linear: the board', () => {
     await b.refresh();
     expect(await b.remove('PIX-1')).toBe(true);
     expect(linear.issues.map((i) => i.identifier)).toEqual(['PIX-2']);
+    b.dispose();
+  });
+
+  it('lets an agent read its ticket with its comments and comment on it, under its nickname', async () => {
+    const linear = fakeLinear({ withBlocked: true, withAgentGroup: true });
+    const t = ticket(linear, 'Fix the sprite', { labels: ['lb-dev'] });
+    linear.comments.push({
+      issueId: t.id,
+      node: { body: 'Use the blue one', createdAt: new Date(4000).toISOString(), user: null },
+    });
+    const b = board(linear);
+    await b.refresh();
+    agentWearing(store, 5, 0); // Bob
+    changeTasks(
+      (m) => broadcasts.push(m),
+      (tasks) => tasks.map((task) => ({ ...task, state: 'doing', agentId: 5 })),
+    );
+    await b.flush();
+    // Someone edits the description in Linear meanwhile: the agent reads it fresh.
+    linear.issue('PIX-1').description = 'Make it blue';
+
+    const view = await agentTicket(5);
+    expect(view?.task).toMatchObject({
+      ref: 'PIX-1',
+      state: 'doing',
+      agentId: 5,
+      details: 'Make it blue',
+    });
+    expect(view?.comments).toEqual([
+      { author: 'Linear', body: 'Use the blue one', createdAt: 4000 },
+    ]);
+
+    const result = await commentOnAgentTask(5, '  Done: the sprite is blue.  ');
+    expect(result).toMatchObject({ ok: true, url: 'https://linear.app/acme/comment/2' });
+    expect(linear.comments[1]).toMatchObject({
+      issueId: t.id,
+      node: { body: '**Bob** (Pixel Agents)\n\nDone: the sprite is blue.' },
+    });
+    // Another agent with no ticket reaches nothing.
+    agentWearing(store, 6, 1);
+    expect(await agentTicket(6)).toBeNull();
+    expect(await commentOnAgentTask(6, 'Hi')).toMatchObject({ ok: false, status: 404 });
     b.dispose();
   });
 

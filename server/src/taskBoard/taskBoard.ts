@@ -21,7 +21,7 @@ import {
   parseTasks,
   TASK_STATES,
 } from '../../../core/src/tasks.js';
-import { TASKS_FILE_NAME } from '../constants.js';
+import { MAX_TASK_COMMENT_LENGTH, TASKS_FILE_NAME } from '../constants.js';
 import {
   cachedJsonFile,
   type JsonFileWatcher,
@@ -43,6 +43,23 @@ export interface RemoteTaskBoard {
   remove(id: string): Promise<boolean>;
   /** What the offices show of where the board lives (null until it is set up). */
   describe(): LinearBoard | null;
+  /** The ticket behind task `id` as it is there now, with its comments (oldest first). */
+  ticket(id: string): Promise<TicketView | null>;
+  /** Add a comment by agent `agentId` to task `id`; the comment's link, or null. */
+  comment(id: string, body: string, agentId: number): Promise<string | null>;
+}
+
+/** One comment on a ticket. */
+export interface TicketComment {
+  author: string;
+  body: string;
+  createdAt: number;
+}
+
+/** A task as the task command shows it to the agent working it. */
+export interface TicketView {
+  task: Task;
+  comments: TicketComment[];
 }
 
 let remote: RemoteTaskBoard | null = null;
@@ -239,4 +256,53 @@ export function watchTasks(broadcast: Broadcast): JsonFileWatcher {
     tasksFile.set(tasks);
     broadcast({ ...tasksLoadedMessage() });
   });
+}
+
+// ── The agent's own ticket (the task command's ticket and comment) ──
+
+/** The task agent `agentId` works: the one it is on (Doing, Waiting), else the one it
+ *  finished last. */
+export function agentTask(agentId: number): Task | undefined {
+  const mine = getTasks().filter((t) => t.agentId === agentId);
+  const current = mine.filter((t) => t.state === 'doing' || t.state === 'waiting');
+  const pool = current.length > 0 ? current : mine;
+  return pool.reduce<Task | undefined>(
+    (a, b) => (!a || b.updatedAt > a.updatedAt ? b : a),
+    undefined,
+  );
+}
+
+/** Agent `agentId`'s ticket with its comments (fresh from the remote board when there is
+ *  one), or null when it works none. */
+export async function agentTicket(agentId: number): Promise<TicketView | null> {
+  const task = agentTask(agentId);
+  if (!task) return null;
+  if (!remote) return { task, comments: [] };
+  return (await remote.ticket(task.id)) ?? { task, comments: [] };
+}
+
+/** Add a comment by agent `agentId` to its ticket: the ticket and the comment's link, or why
+ *  not. */
+export async function commentOnAgentTask(
+  agentId: number,
+  body: unknown,
+): Promise<{ ok: true; task: Task; url?: string } | { ok: false; status: number; error: string }> {
+  const text = typeof body === 'string' ? body.trim() : '';
+  if (!text) return { ok: false, status: 400, error: 'the comment is empty' };
+  if (text.length > MAX_TASK_COMMENT_LENGTH) {
+    return {
+      ok: false,
+      status: 400,
+      error: `a comment takes ${MAX_TASK_COMMENT_LENGTH} characters at most`,
+    };
+  }
+  const task = agentTask(agentId);
+  if (!task) return { ok: false, status: 404, error: `agent ${agentId} works no task` };
+  if (!remote) {
+    return { ok: false, status: 409, error: 'comments need the task board in Linear' };
+  }
+  const url = await remote.comment(task.id, text, agentId);
+  if (url === null)
+    return { ok: false, status: 502, error: `Linear did not take the comment on ${task.id}` };
+  return { ok: true, task, ...(url ? { url } : {}) };
 }

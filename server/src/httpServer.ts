@@ -31,6 +31,7 @@ import {
   SECURITY_HEADERS,
   SESSION_COOKIE_NAME,
   SESSION_MAX_AGE_MS,
+  TASK_AGENT_API_PATH,
   TASKS_API_PATH,
   USAGE_API_PREFIX,
   WS_CLOSE_FORBIDDEN_ORIGIN,
@@ -46,7 +47,7 @@ import { addPasskey, registrationOptions, type RelyingParty, relyingParty } from
 import { PasswordGate } from './passwordGate.js';
 import { hookProviderById } from './providers/index.js';
 import { deviceName } from './sessionStore.js';
-import { createTask, getTasks } from './taskBoard/taskBoard.js';
+import { agentTicket, commentOnAgentTask, createTask, getTasks } from './taskBoard/taskBoard.js';
 import { castRoles } from './taskBoard/taskWriter.js';
 import { registerTerminalRoutes } from './terminal/terminalRoutes.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
@@ -407,6 +408,45 @@ function registerTaskRoutes(app: FastifyInstance, options: HttpServerOptions): v
         return;
       }
       reply.send({ task });
+    },
+  );
+  // The task command's ticket and comment: the agent named in the path (its terminal's
+  // PIXEL_AGENTS_AGENT_ID) reads its own ticket and comments on it; the key stays here.
+  const agentIdOf = (raw: string): number | null =>
+    /^\d{1,9}$/.test(raw) ? Number.parseInt(raw, 10) : null;
+  app.get<{ Params: { agentId: string } }>(
+    `${TASK_AGENT_API_PATH}/:agentId`,
+    { preHandler: machineAuth(options) },
+    async (request, reply) => {
+      const id = agentIdOf(request.params.agentId);
+      if (id === null) {
+        reply.code(400).send({ error: 'not an agent id' });
+        return;
+      }
+      const view = await agentTicket(id);
+      if (!view) {
+        reply.code(404).send({ error: `agent ${id} works no task` });
+        return;
+      }
+      reply.send(view);
+    },
+  );
+  app.post<{ Params: { agentId: string }; Body: unknown }>(
+    `${TASK_AGENT_API_PATH}/:agentId/comments`,
+    { preHandler: machineAuth(options) },
+    async (request, reply) => {
+      const id = agentIdOf(request.params.agentId);
+      if (id === null) {
+        reply.code(400).send({ error: 'not an agent id' });
+        return;
+      }
+      const body = request.body as { body?: unknown } | null;
+      const result = await commentOnAgentTask(id, body?.body);
+      if (!result.ok) {
+        reply.code(result.status).send({ error: result.error });
+        return;
+      }
+      reply.send({ task: result.task, ...(result.url ? { url: result.url } : {}) });
     },
   );
 }

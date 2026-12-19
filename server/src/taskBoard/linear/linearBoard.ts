@@ -34,11 +34,19 @@ import {
   LINEAR_ORPHAN_GRACE_MS,
   LINEAR_POLL_INTERVAL_MS,
   LINEAR_SETUP_RETRY_MS,
+  TICKET_COMMENTS_SHOWN,
 } from '../../constants.js';
-import { type RemoteTaskBoard, replaceTasks } from '../taskBoard.js';
+import {
+  type RemoteTaskBoard,
+  replaceTasks,
+  type TicketComment,
+  type TicketView,
+} from '../taskBoard.js';
 import {
   BOARD_QUERY,
   type BoardData,
+  COMMENT_CREATE_MUTATION,
+  type CommentCreateData,
   ISSUE_ARCHIVE_MUTATION,
   ISSUE_CREATE_MUTATION,
   ISSUE_UPDATE_MUTATION,
@@ -56,6 +64,8 @@ import {
   TEAMS_QUERY,
   type TeamsData,
   type TeamSetupData,
+  TICKET_QUERY,
+  type TicketData,
 } from './linearApi.js';
 import {
   type BoardStates,
@@ -465,6 +475,69 @@ export class LinearTaskBoard implements RemoteTaskBoard {
       });
     } catch (err) {
       console.error(`[Pixel Agents] Linear: could not create "${input.title}": ${message(err)}`);
+      return null;
+    }
+  }
+
+  /** RemoteTaskBoard: the ticket as Linear has it now (title, description, labels...) with
+   *  its newest comments, oldest first; the column and agent stay the office's. */
+  async ticket(ref: string): Promise<TicketView | null> {
+    const setup = await this.ensureSetup();
+    const known = this.issues.get(ref);
+    if (!setup || !known) return null;
+    try {
+      const data = await this.request<TicketData>(TICKET_QUERY, {
+        id: known.id,
+        comments: TICKET_COMMENTS_SHOWN,
+      });
+      const issue = data.issue;
+      if (!issue) return null;
+      const fresh = issueToTask(issue, {
+        agentGroupId: setup.agentGroup.id,
+        states: setup.states,
+        claimed: (r) => this.claims.has(r),
+        agentFor: (r, nickname) => this.agentFor(r, nickname),
+      });
+      if (!fresh) return null;
+      // What the office set and Linear may not show yet (a claim, a column) wins.
+      const pending = this.pending.get(ref)?.task;
+      const task: Task = pending
+        ? {
+            ...fresh,
+            state: pending.state,
+            ...(pending.agentId !== undefined ? { agentId: pending.agentId } : {}),
+          }
+        : fresh;
+      const comments: TicketComment[] = issue.comments.nodes
+        .map((c) => ({
+          author: c.user?.name ?? 'Linear',
+          body: c.body,
+          createdAt: Date.parse(c.createdAt) || 0,
+        }))
+        .sort((a, b) => a.createdAt - b.createdAt);
+      return { task, comments };
+    } catch (err) {
+      console.warn(`[Pixel Agents] Linear: could not read ${ref}: ${message(err)}`);
+      return null;
+    }
+  }
+
+  /** RemoteTaskBoard: a comment on the ticket, headed by the nickname of the character that
+   *  wrote it (every comment is the API key's user's: the heading says which character).
+   *  The comment's link ('' when Linear gave none), or null when it was not added. */
+  async comment(ref: string, body: string, agentId: number): Promise<string | null> {
+    const issue = this.issues.get(ref);
+    if (!issue) return null;
+    const nickname = this.nicknameOf(agentId);
+    try {
+      const data = await this.request<CommentCreateData>(COMMENT_CREATE_MUTATION, {
+        input: { issueId: issue.id, body: `**${nickname}** (Pixel Agents)\n\n${body}` },
+      });
+      if (!data.commentCreate.success) throw new Error('Linear refused the comment');
+      console.log(`[Pixel Agents] Linear: ${nickname} commented on ${ref}`);
+      return data.commentCreate.comment?.url ?? '';
+    } catch (err) {
+      console.error(`[Pixel Agents] Linear: could not comment on ${ref}: ${message(err)}`);
       return null;
     }
   }

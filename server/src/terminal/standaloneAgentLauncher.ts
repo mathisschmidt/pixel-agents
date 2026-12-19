@@ -33,8 +33,28 @@ import { assignPaletteIfNeeded, chooseLaunchLook, wearCharacter } from '../palet
 import { skillBundleFor } from '../skills/skillLibrary.js';
 import { clearAgentActivity } from '../timerManager.js';
 import type { AgentState } from '../types.js';
-import { inheritedEnv, terminalEnv } from './terminalEnv.js';
+import { agentTerminalEnv } from './terminalEnv.js';
 import type { TerminalSession, TerminalSessions } from './terminalSessions.js';
+
+/** What every agent the office starts is told and allowed besides its own brief (set at
+ *  startup: on a Linear board, how to read and comment on its ticket). */
+let officeBrief: (() => LaunchBrief | undefined) | undefined;
+
+/** Set what every agent the office starts (launched, woken, started over) is told. */
+export function setOfficeBrief(brief: (() => LaunchBrief | undefined) | undefined): void {
+  officeBrief = brief;
+}
+
+/** `own` (a launch's purpose, the writer's) with the office's brief after it. */
+function withOfficeBrief(own?: LaunchBrief): LaunchBrief | undefined {
+  const office = officeBrief?.();
+  if (!office) return own;
+  if (!own) return office;
+  return {
+    instructions: `${own.instructions}\n\n${office.instructions}`,
+    allowedCommands: [...(own.allowedCommands ?? []), ...(office.allowedCommands ?? [])],
+  };
+}
 
 export interface LaunchStandaloneAgentDeps {
   store: AgentStateStore;
@@ -153,7 +173,7 @@ export function launchStandaloneAgent(
   const launch = provider.buildLaunchCommand(sessionId, cwd, {
     bypassPermissions: options.bypassPermissions,
     resume: options.resume !== undefined,
-    brief: options.brief,
+    brief: withOfficeBrief(options.brief),
     prompt: options.prompt,
     skillsDir: skillBundleFor(agent.palette),
     mcpConfig: mcpBundleFor(agent.palette),
@@ -168,7 +188,7 @@ export function launchStandaloneAgent(
       cwd,
       // The locale too (terminalEnv), here as well as in the PTY: a PTY host
       // started by an older server spawns with the env it is handed.
-      env: terminalEnv({ ...inheritedEnv(provider), ...launch.env }),
+      env: agentTerminalEnv(provider, launch.env, id),
       cols: options.cols,
       rows: options.rows,
     });
@@ -413,6 +433,7 @@ export function wakeAgent(
   const launch = provider.buildLaunchCommand?.(agent.sessionId, cwd, {
     bypassPermissions: options.bypassPermissions,
     resume: true,
+    brief: withOfficeBrief(),
     prompt: options.prompt,
     skillsDir: skillBundleFor(agent.palette),
     mcpConfig: mcpBundleFor(agent.palette),
@@ -432,7 +453,7 @@ export function wakeAgent(
       command: launch.command,
       args: launch.args,
       cwd,
-      env: terminalEnv({ ...inheritedEnv(provider), ...launch.env }),
+      env: agentTerminalEnv(provider, launch.env, id),
     });
   } catch (err) {
     console.error(`[Pixel Agents] Terminal: Agent ${id} - could not wake: ${String(err)}`);
@@ -474,6 +495,7 @@ export function resetAgentSession(
   const sessionId = crypto.randomUUID();
   const launch = provider.buildLaunchCommand(sessionId, cwd, {
     bypassPermissions: options.bypassPermissions,
+    brief: withOfficeBrief(),
     skillsDir: skillBundleFor(agent.palette),
     mcpConfig: mcpBundleFor(agent.palette),
   });
@@ -484,7 +506,7 @@ export function resetAgentSession(
       command: launch.command,
       args: launch.args,
       cwd,
-      env: terminalEnv({ ...inheritedEnv(provider), ...launch.env }),
+      env: agentTerminalEnv(provider, launch.env, id),
     });
   } catch (err) {
     console.error(`[Pixel Agents] Terminal: Agent ${id} - could not start over: ${String(err)}`);
