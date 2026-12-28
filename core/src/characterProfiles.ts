@@ -161,6 +161,7 @@ export function isCharacterProfile(value: unknown): value is CharacterProfile {
   }
   if (value.eyeRows !== undefined && !(EYE_ROWS as readonly unknown[]).includes(value.eyeRows))
     return false;
+  if (value.multiSession !== undefined && typeof value.multiSession !== 'boolean') return false;
   if (value.v !== undefined && !isFiniteNumber(value.v)) return false;
   if (
     value.roles !== undefined &&

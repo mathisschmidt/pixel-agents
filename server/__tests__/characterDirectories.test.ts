@@ -9,6 +9,7 @@ import {
   freeCharactersFor,
   offeredIn,
 } from '../../core/src/characterDirectories.js';
+import type { CharacterProfile } from '../../core/src/characterProfiles.js';
 import { parseCharacterProfiles } from '../../core/src/characterProfiles.js';
 import { DEFAULT_CHARACTER_PROFILES } from '../../core/src/defaultCharacterProfiles.js';
 import { cleanRoles, nextTaskFor, roleTakes } from '../../core/src/tasks.js';
@@ -100,6 +101,22 @@ describe('one character, one session', () => {
     expect(choose([1, 3], '/a')).toEqual({ ok: true, palette: 0 });
     expect(choose([0, 1, 3], '/a')).toEqual({ ok: true, palette: 4 });
     expect(choose([], '/elsewhere')).toEqual({ ok: true, palette: 0 });
+  });
+
+  it('never finds a multi-session character busy', () => {
+    const profiles: CharacterProfile[] = cast('/a', '/a');
+    profiles[1].multiSession = true;
+    const run = (picked?: number) =>
+      chooseLaunchCharacter({
+        profiles,
+        paletteCount: 2,
+        worn: new Set([0, 1]),
+        directoryPath: '/a',
+        picked,
+      });
+    expect(run(1)).toEqual({ ok: true, palette: 1 });
+    expect(run(0)).toMatchObject({ ok: false, reason: 'busy' });
+    expect(run()).toEqual({ ok: true, palette: 1 });
   });
 
   it('refuses rather than repeat, and says why', () => {

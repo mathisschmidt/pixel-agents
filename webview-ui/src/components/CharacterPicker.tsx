@@ -279,7 +279,7 @@ function CharacterCard({ index, profile, renderer, dpr, onPick, onEdit }: Charac
   const label = characterLabel(profile, index);
   // One character, one session: a character at work is pressed to go to its agent.
   const office = useOfficeCast();
-  const atWork = office.worn.has(index);
+  const atWork = office.worn.has(index) && !profile.multiSession;
   const home = directoryOf(profile);
   // A mouse over the card walks the character in place. Mouse only: a tap's
   // emulated hover would leave it walking until the next tap elsewhere.

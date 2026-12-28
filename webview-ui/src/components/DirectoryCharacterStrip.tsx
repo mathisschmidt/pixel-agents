@@ -71,7 +71,7 @@ export function DirectoryCharacterStrip({ directory, onPick }: DirectoryCharacte
       {tiles.map((palette) => {
         const label = characterLabel(cast.profiles[palette], palette);
         // At work already: a press goes to its agent (one character, one session).
-        const atWork = worn.has(palette);
+        const atWork = worn.has(palette) && !cast.profiles[palette]?.multiSession;
         return (
           <button
             key={palette}

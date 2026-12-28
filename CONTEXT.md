@@ -109,6 +109,7 @@ _Avoid_: project (that is a Directory), default character (the old per-Directory
 
 **One character, one session**:
 A character runs at most one agent at a time. A launch, or a task, wears a free character; with none free, nothing is launched and the task waits. Never a second copy of a character in other clothes for a launch the office makes (only agents it can't refuse, adopted ones, may repeat a look).
+A character marked **multi-session** is the exception: it is never busy, and each extra session wears its next repeat (same character, other clothes). The roster and mug shots do not dim it.
 _Avoid_: instance, clone
 
 **Conversation (past)**:

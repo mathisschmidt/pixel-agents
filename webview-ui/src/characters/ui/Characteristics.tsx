@@ -175,9 +175,23 @@ export function CharacteristicsPanel() {
         <h2>Sessions</h2>
         <p className="chv-hint">
           {atWork
-            ? 'At work in the office now. One character runs one session at a time: duplicate it for another hand.'
-            : 'One character runs one session at a time: duplicate it for another hand.'}
+            ? 'At work in the office now. Unless it is multi-session, one character runs one session at a time: duplicate it for another hand.'
+            : 'Unless it is multi-session, one character runs one session at a time: duplicate it for another hand.'}
         </p>
+        <label>
+          <input
+            type="checkbox"
+            checked={profile.multiSession === true}
+            onChange={(e) => {
+              const on = e.target.checked;
+              edit((draft) => {
+                if (on) draft.multiSession = true;
+                else delete draft.multiSession;
+              });
+            }}
+          />
+          <span>Multi-session: several sessions at once, each in other clothes</span>
+        </label>
         {agentId !== undefined && resettable.has(agentId) && (
           <p className="chv-hint">
             Reset session starts it over with an empty context: same character, roles and skills.

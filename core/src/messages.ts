@@ -312,6 +312,7 @@ export interface CharacterProfile {
   roles?: string[];
   role?: string;
   directory?: string;
+  multiSession?: boolean;
   body: string;
   eyeShape?: string;
   eyeRows?: string;

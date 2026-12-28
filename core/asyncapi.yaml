@@ -3074,6 +3074,12 @@ components:
             The Directory the character belongs to: a Directory's path. Absent = global,
             usable in every Directory. An attached character is offered and launched only
             in its Directory.
+        multiSession:
+          type: boolean
+          description: |
+            When true, the character may run several sessions at once: a launch the office
+            makes never finds it busy, and each extra session wears the next repeat (same
+            character, other clothes). Absent or false = one session at a time.
         body:
           type: string
           description: Body build ('flat' or 'bust'). The only required part.

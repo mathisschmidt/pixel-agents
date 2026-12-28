@@ -68,7 +68,8 @@ export function freeCharactersFor(
 ): number[] {
   const out: number[] = [];
   for (let p = 0; p < paletteCount; p++) {
-    if (!worn.has(p) && offeredIn(profiles[p], directoryPath, key)) out.push(p);
+    if ((!worn.has(p) || profiles[p]?.multiSession) && offeredIn(profiles[p], directoryPath, key))
+      out.push(p);
   }
   return out;
 }
@@ -130,17 +131,19 @@ export interface LaunchCharacterRequest {
 export function chooseLaunchCharacter(request: LaunchCharacterRequest): LaunchCharacter {
   const { profiles, paletteCount, worn, directoryPath, key = defaultPathKey } = request;
   const random = request.random ?? Math.random;
+  // A multi-session character is never busy: its next session wears its next repeat.
+  const isWorn = (p: number) => worn.has(p) && !profiles[p]?.multiSession;
   const picked = rosterPick(request.picked, paletteCount);
   if (picked !== undefined) {
     if (!offeredIn(profiles[picked], directoryPath, key)) {
       return { ok: false, reason: 'elsewhere', palette: picked };
     }
-    if (worn.has(picked)) return { ok: false, reason: 'busy', palette: picked };
+    if (isWorn(picked)) return { ok: false, reason: 'busy', palette: picked };
     return { ok: true, palette: picked };
   }
   const own =
     directoryPath === undefined ? [] : charactersOfDirectory(profiles, directoryPath, key);
-  const ownFree = own.filter((p) => !worn.has(p));
+  const ownFree = own.filter((p) => !isWorn(p));
   if (ownFree.length > 0) {
     const palette =
       request.order === 'random' ? ownFree[Math.floor(random() * ownFree.length)] : ownFree[0];
@@ -150,7 +153,7 @@ export function chooseLaunchCharacter(request: LaunchCharacterRequest): LaunchCh
   for (let p = 0; p < paletteCount; p++) {
     if (directoryOf(profiles[p]) === undefined) global.push(p);
   }
-  const globalFree = global.filter((p) => !worn.has(p));
+  const globalFree = global.filter((p) => !isWorn(p));
   if (globalFree.length > 0) {
     return { ok: true, palette: globalFree[Math.floor(random() * globalFree.length)] };
   }
