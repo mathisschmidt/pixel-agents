@@ -267,10 +267,10 @@ This section is auto-generated. Do not edit between the markers; CI fails on dri
 
 ### `@area:standalone` (43 tests)
 
-- `e2e/standalone/characters.spec.ts:20` — a part picked in the Characters view is saved by Save and survives a reload (Standalone / Characters)
-- `e2e/standalone/characters.spec.ts:81` — a piece saved as a new item is worn, saved beside the cast, and offered after a reload (Standalone / Characters items)
-- `e2e/standalone/characters.spec.ts:137` — the Characters button opens the view on a roster grouped by Directory, with no hover roster (Standalone / Characters roster)
-- `e2e/standalone/characters.spec.ts:167` — a narrow desktop window gets the phone strip but keeps its scrollbar (Standalone / Characters roster in a narrow window)
+- `e2e/standalone/characters.spec.ts:25` — a part picked in the Characters view is saved by Save and survives a reload (Standalone / Characters)
+- `e2e/standalone/characters.spec.ts:86` — a piece saved as a new item is worn, saved beside the cast, and offered after a reload (Standalone / Characters items)
+- `e2e/standalone/characters.spec.ts:142` — the Characters button opens the view on a roster grouped by Directory, with no hover roster (Standalone / Characters roster)
+- `e2e/standalone/characters.spec.ts:171` — a narrow desktop window gets the phone strip but keeps its scrollbar (Standalone / Characters roster in a narrow window)
 - `e2e/standalone/conversations.spec.ts:54` — a closed conversation is listed with its title and resumes under a free character (Standalone / conversation sidebar)
 - `e2e/standalone/conversations.spec.ts:139` — a Directory's + asks which free character starts a new session there (Standalone / conversation sidebar)
 - `e2e/standalone/conversations.spec.ts:161` — a Directory lists five past conversations, shows five more on request, and the search finds any of them (Standalone / conversation sidebar)
