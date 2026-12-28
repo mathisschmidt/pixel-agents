@@ -673,11 +673,25 @@ test.describe('Standalone / mobile shell', () => {
       )
       .toEqual([{ palette: 2, repeat: 0 }]);
 
+    // Holding a card opens the Characters view on that character instead.
     await page.getByTitle('Show office', { exact: true }).tap();
     await characters.tap();
     // The last-used character now comes first, the rest in cast order: 2, 0, 1, …
     await expect(cards.first()).toHaveAttribute('aria-label', `Launch as ${name}`);
-    // Holding a card opens the Characters view on that character instead.
+    // The server keeps that order, so a desktop office lists it the same way.
+    const desktopContext = await page.context().browser()!.newContext();
+    const desktop = await desktopContext.newPage();
+    await desktop.goto(page.url());
+    await desktop.getByLabel('Office password').fill(E2E_PASSWORD);
+    await desktop.getByRole('button', { name: 'Enter' }).click();
+    await desktop.getByRole('button', { name: 'Roster', exact: true }).click();
+    await expect(
+      desktop
+        .getByTestId('character-picker')
+        .getByRole('button', { name: /^Launch as / })
+        .first(),
+    ).toHaveAttribute('aria-label', `Launch as ${name}`);
+    await desktopContext.close();
     await heldTouch(page, cards.nth(1), 900);
     await expect(page.locator('.chv-root')).toBeVisible();
     await expect(roster).toHaveAttribute('aria-hidden', 'true');

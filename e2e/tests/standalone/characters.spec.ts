@@ -10,10 +10,16 @@ import { getLaunchDrawer } from '../../helpers/webview';
 // Profile edits reach characters.json only when the view's Save is pressed.
 const SAVE_TIMEOUT_MS = 10_000;
 
-/** The Characters button opens the view; a card of its roster edits that character. */
+/** Agents opens the roster; a card's hover pencil opens the editor on it. */
 async function editCharacter(page: Page, index: number) {
-  await page.getByRole('button', { name: 'Characters', exact: true }).click();
-  await page.locator('.chv-card-pick').nth(index).click();
+  await page.getByRole('button', { name: 'Roster', exact: true }).click();
+  const card = page.getByTestId('character-picker').getByRole('button', { name: /^Launch as / });
+  await card.nth(index).hover();
+  await page
+    .getByTestId('character-picker')
+    .getByRole('button', { name: /^Edit / })
+    .nth(index)
+    .click();
 }
 
 test.describe('Standalone / Characters', () => {
@@ -134,29 +140,73 @@ test.describe('Standalone / Characters roster', () => {
   test.skip(process.platform === 'win32', 'PTY spawn of the .cmd mock shim is untested on Windows');
   test.use({ standaloneOptions: { mockClaude: true } });
 
-  test('the Characters button opens the view on a roster grouped by Directory, with no hover roster @area:standalone', async ({
+  test('Agents opens the roster beside the + button: a click launches as that character, the pencil edits it @area:standalone', async ({
     page,
-    standalone: _launched,
+    standalone,
   }) => {
-    // The toolbar: + (New agent), Characters, Layout. No roster arrow, nothing opens on hover.
-    const toolbar = page.getByRole('button', { name: 'New agent' }).locator('xpath=../../..');
-    await expect(toolbar.getByRole('button')).toHaveText(['', 'Characters', 'Layout']);
-    const characters = page.getByRole('button', { name: 'Characters', exact: true });
-    await characters.hover();
-    await expect(page.getByTestId('character-picker')).toHaveCount(0);
+    await arrangeNextClaudeInvocation(
+      standalone.tmpHome,
+      claudeScenario('desktop roster launch').holdOpenFor(60_000).build(),
+    );
 
+    // The toolbar: + (New agent) with the Agents arrow beside it, then
+    // Layout; Settings lives at the foot of the conversation sidebar.
+    const toolbar = page.getByRole('button', { name: 'New agent' }).locator('xpath=../../..');
+    await expect(toolbar.getByRole('button')).toHaveText(['', '', 'Layout']);
+    await expect(
+      page.getByTestId('conversation-sidebar').getByRole('button', { name: 'Settings' }),
+    ).toBeVisible();
+
+    // Roster opens the roster, not the Characters view, starting with + New.
+    const characters = page.getByRole('button', { name: 'Roster', exact: true });
     await characters.click();
-    const view = page.locator('.chv-panel');
-    await expect(view).toBeVisible();
-    // The default characters are global: one group, every card in it.
-    await expect(view.getByRole('region', { name: 'Global' })).toBeVisible();
-    // Characteristics is a page of its own; Appearance brings back the preview and the wardrobe.
-    await view.getByRole('tab', { name: 'Characteristics' }).click();
-    await expect(view.getByRole('region', { name: 'Characteristics' })).toBeVisible();
-    await expect(view.locator('.chv-stage')).toHaveCount(0);
-    await view.getByRole('tab', { name: 'Appearance' }).click();
-    await expect(view.locator('.chv-stage')).toBeVisible();
-    await expect(view.getByRole('tab', { name: /Hat/ })).toBeVisible();
+    const roster = page.getByTestId('character-picker');
+    await expect(roster).toBeVisible();
+    await expect(page.locator('.chv-root')).toHaveCount(0);
+    await expect(roster.getByRole('button', { name: '+ New' })).toBeVisible();
+
+    // A second click closes it; a third reopens it.
+    await characters.click();
+    await expect(roster).toHaveCount(0);
+    await characters.click();
+
+    // A click picks the character and opens the + button's drawer for it…
+    const picked = roster.getByRole('button', { name: /^Launch as / }).nth(3);
+    const name = ((await picked.getAttribute('aria-label')) ?? '').replace('Launch as ', '');
+    await picked.click();
+    await expect(roster).toHaveCount(0);
+    const drawer = getLaunchDrawer(page);
+    await expect(drawer).toContainText(`Launch ${name} in`);
+
+    // …and the agent launched there wears exactly that character.
+    await drawer
+      .getByRole('button', { name: path.basename(standalone.workspaceDir), exact: true })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window.__pixelAgentsTestHooks?.getCharacters?.() ?? [])
+            .filter((ch) => ch.id > 0 && !ch.isGreeter)
+            .map(({ palette, repeat }) => ({ palette, repeat })),
+        ),
+      )
+      .toEqual([{ palette: 3, repeat: 0 }]);
+
+    // The roster now lists the last-used character first, the rest in cast
+    // order: 3, 0, 1, 2, …
+    await page.getByRole('button', { name: 'Roster', exact: true }).click();
+    await expect(roster.getByRole('button', { name: /^Launch as / }).first()).toHaveAttribute(
+      'aria-label',
+      `Launch as ${name}`,
+    );
+    await page.getByRole('button', { name: 'Roster', exact: true }).click();
+
+    // The pencil on a hovered card opens the view on that character (the
+    // third card: character 1).
+    await editCharacter(page, 2);
+    await expect(page.locator('.chv-panel')).toBeVisible();
+    await expect(page.getByTestId('character-picker')).toHaveCount(0);
+    await expect(page.locator('.chv-card').nth(1)).toHaveAttribute('aria-current', 'true');
   });
 });
 

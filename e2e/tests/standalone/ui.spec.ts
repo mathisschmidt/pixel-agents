@@ -303,7 +303,7 @@ test.describe('Standalone / UI', () => {
     await page.setViewportSize({ width: NARROW_DESKTOP_WIDTH_PX, height: 700 });
     const buttons = [
       page.getByRole('button', { name: 'New agent' }),
-      page.getByRole('button', { name: 'Characters', exact: true }),
+      page.getByRole('button', { name: 'Roster' }),
       page.getByRole('button', { name: 'Layout', exact: true }),
       page.getByRole('button', { name: 'Play music' }),
     ];

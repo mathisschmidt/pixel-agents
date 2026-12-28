@@ -253,18 +253,16 @@ function Tabs() {
   const { directories } = useOfficeCast();
   return (
     <div className="chv-tabs" role="tablist" ref={list}>
-      {phone && (
-        <button
-          type="button"
-          role="tab"
-          className="chv-tab-traits"
-          aria-selected={tab === 'traits'}
-          onClick={() => setTab('traits')}
-        >
-          <b>Characteristics</b>
-          <span>{traitsSummary(profile, directories)}</span>
-        </button>
-      )}
+      <button
+        type="button"
+        role="tab"
+        className="chv-tab-traits"
+        aria-selected={tab === 'traits'}
+        onClick={() => setTab('traits')}
+      >
+        <b>Characteristics</b>
+        <span>{traitsSummary(profile, directories)}</span>
+      </button>
       {TABS.map((t) => (
         <button
           key={t.key}
@@ -292,15 +290,7 @@ function traitsSummary(
 }
 
 export function Wardrobe() {
-  const { editor, phone, tab } = useStudio();
-  // Desktop: Characteristics is a page of its own, without the wardrobe's tab strip.
-  if (!phone && tab === 'traits') {
-    return (
-      <section className="chv-box chv-wardrobe" aria-label="Characteristics">
-        <CharacteristicsPanel />
-      </section>
-    );
-  }
+  const { editor } = useStudio();
   return (
     <section className="chv-box chv-wardrobe" aria-label="Wardrobe">
       {editor ? (
