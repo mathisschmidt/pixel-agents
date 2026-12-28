@@ -204,14 +204,14 @@ function App() {
     } else openSkillsPanel();
   }, []);
   // The tab the Characters view opens on (the Characteristics tab for a character to attach).
-  const [charactersTab, setCharactersTab] = useState<StudioTab>('body');
+  const [charactersTab, setCharactersTab] = useState<StudioTab>('traits');
   const openCharacters = useCallback(() => {
     setIsSettingsOpen(false);
     setIsCharactersOpen(true);
   }, []);
   const closeCharacters = useCallback(() => {
     setIsCharactersOpen(false);
-    setCharactersTab('body');
+    setCharactersTab('traits');
   }, []);
   /** Open the Characters view on one character, on its Characteristics tab. */
   const checkCharacter = useCallback(

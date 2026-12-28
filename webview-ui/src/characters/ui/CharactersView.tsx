@@ -85,7 +85,7 @@ function isTextEntry(target: EventTarget | null): boolean {
   return target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'range';
 }
 
-export function CharactersView({ phone, initialTab = 'body', onClose }: CharactersViewProps) {
+export function CharactersView({ phone, initialTab = 'traits', onClose }: CharactersViewProps) {
   const store = useCast();
   // the view shows and edits the draft (the saved list until the first change)
   const cast = useMemo(() => ({ ...store, profiles: store.draft ?? store.profiles }), [store]);

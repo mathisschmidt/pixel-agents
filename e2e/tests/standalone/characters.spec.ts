@@ -14,6 +14,11 @@ const SAVE_TIMEOUT_MS = 10_000;
 async function editCharacter(page: Page, index: number) {
   await page.getByRole('button', { name: 'Characters', exact: true }).click();
   await page.locator('.chv-card-pick').nth(index).click();
+  // The view opens on Characteristics; the specs below dress the character.
+  await page
+    .locator('.chv-panel')
+    .getByRole('tab', { name: /^Appearance/ })
+    .click();
 }
 
 test.describe('Standalone / Characters', () => {
@@ -150,8 +155,7 @@ test.describe('Standalone / Characters roster', () => {
     await expect(view).toBeVisible();
     // The default characters are global: one group, every card in it.
     await expect(view.getByRole('region', { name: 'Global' })).toBeVisible();
-    // Characteristics shows a still portrait; Appearance brings back the animated preview.
-    await view.getByRole('tab', { name: 'Characteristics' }).click();
+    // It opens on Characteristics: a still portrait; Appearance brings back the animated preview.
     await expect(view.getByRole('region', { name: 'Portrait' })).toBeVisible();
     await expect(view.getByLabel('Animated preview')).toHaveCount(0);
     await view.getByRole('tab', { name: /^Appearance/ }).click();
