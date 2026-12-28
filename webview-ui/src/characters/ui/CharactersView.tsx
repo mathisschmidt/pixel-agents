@@ -29,7 +29,7 @@ import { type ColorKey, tabPiece, TABS, wornPieces } from '../slots.js';
 import { FRAME_H, useCanvasSnapping } from './pixelCanvas.js';
 import { HistoryButtons, PhoneDock, RosterPane } from './Roster.js';
 import { SaveButton } from './SaveButton.js';
-import { Stage, type StageScales } from './Stage.js';
+import { Portrait, Stage, type StageScales } from './Stage.js';
 import {
   EDITOR_TOOL_KEYS,
   type EditorState,
@@ -320,7 +320,7 @@ export function CharactersView({ phone, initialTab = 'body', onClose }: Characte
                   </Button>
                 </header>
                 <RosterPane />
-                <Stage scales={scales} ref={desk.stage} />
+                {tab === 'traits' ? <Portrait /> : <Stage scales={scales} ref={desk.stage} />}
                 <Wardrobe />
                 <footer className="chv-foot">
                   <SaveButton />

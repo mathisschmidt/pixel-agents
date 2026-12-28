@@ -986,6 +986,19 @@
   overflow-y: auto;
   min-height: 0;
 }
+/* the still portrait: the character as a picture, centred, with its name */
+.chv-portrait {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  min-width: 260px;
+  min-height: 520px;
+}
+.chv-portrait h2 {
+  margin: 0;
+}
 /* the stage is as wide as its preview and sheet; the bar wraps to that width instead of widening it */
 .chv-desk .chv-stage-top {
   width: 0;

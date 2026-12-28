@@ -598,9 +598,6 @@ export const DROPDOWN_VIEWPORT_MARGIN_PX = 8;
 /** How long a toolbar menu (or modal) takes to roll shut: keep it equal to
  *  the menu-pop-out / modal-pop-out durations in index.css. */
 export const MENU_POP_OUT_MS = 130;
-/** The desktop roster, opened by hovering its arrow, stays this long after the
- *  pointer leaves (arrow and roster both), so it can cross the gap between. */
-export const ROSTER_HOVER_CLOSE_DELAY_MS = 250;
 /** Breathing room kept between a card and the scroller edge when the bar
  *  auto-scrolls the focused agent's card into view. */
 export const CARD_SCROLL_INTO_VIEW_MARGIN_PX = 8;
@@ -692,6 +689,8 @@ export const CHARACTERS_SHEET_SCALE = { min: 1.5, max: 3 } as const;
 export const CHARACTERS_HERO_PER_SHEET = 8 / 3;
 export const CHARACTERS_HERO_MIN_SCALE = 3;
 export const CHARACTERS_MIN_WARDROBE_W = 420;
+/** The still portrait on the Characteristics tab (CSS px per sprite pixel). */
+export const CHARACTERS_PORTRAIT_SCALE = 10;
 /** Phone preview figures (CSS px per sprite pixel); the sheet fits its box, at least
  *  `sheetMinDevicePx` device pixels per sprite pixel. */
 export const CHARACTERS_PHONE_SCALES = { hero: 4, turn: 2, sheetMinDevicePx: 1 } as const;
