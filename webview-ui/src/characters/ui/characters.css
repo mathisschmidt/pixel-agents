@@ -709,6 +709,10 @@
 .chv-tabs button.chv-tab-traits {
   border-style: double;
 }
+/* a part of the appearance, indented under its tab */
+.chv-tabs button.chv-tab-sub {
+  margin-left: 12px;
+}
 .chv-traits {
   max-width: 560px;
 }
@@ -1005,6 +1009,9 @@
 .chv-desk .chv-tabs button {
   flex: none;
   width: var(--tab-w, 112px);
+}
+.chv-desk .chv-tabs button.chv-tab-sub {
+  width: calc(var(--tab-w, 112px) - 12px);
 }
 .chv-desk .chv-slot,
 .chv-desk .chv-editor {

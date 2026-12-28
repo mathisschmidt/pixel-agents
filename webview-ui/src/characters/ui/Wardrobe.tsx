@@ -220,6 +220,8 @@ function WardrobePanel({ tab }: { tab: TabKey }) {
 function Tabs() {
   const { renderer, profile, tab, setTab, phone } = useStudio();
   const list = useRef<HTMLDivElement>(null);
+  // The appearance's parts are listed only while it is the chosen tab: measure again when they come or go.
+  const looking = tab !== 'traits';
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
@@ -237,7 +239,7 @@ function Tabs() {
     };
     fit();
     void document.fonts?.ready.then(fit);
-  }, []);
+  }, [looking]);
   // keep the chosen tab in view
   useLayoutEffect(() => {
     const el = list.current;
@@ -263,18 +265,30 @@ function Tabs() {
         <b>Characteristics</b>
         <span>{traitsSummary(profile, directories)}</span>
       </button>
-      {TABS.map((t) => (
-        <button
-          key={t.key}
-          type="button"
-          role="tab"
-          aria-selected={tab === t.key}
-          onClick={() => setTab(t.key)}
-        >
-          <b>{t.label}</b>
-          <span>{tabSummary(renderer.wardrobe, profile, t.key)}</span>
-        </button>
-      ))}
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab !== 'traits'}
+        onClick={() => tab === 'traits' && setTab(TABS[0].key)}
+      >
+        <b>Appearance</b>
+        <span>Body, hair, clothes</span>
+      </button>
+      {/* The appearance's parts, listed under its tab while it is the chosen one. */}
+      {tab !== 'traits' &&
+        TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            className="chv-tab-sub"
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+          >
+            <b>{t.label}</b>
+            <span>{tabSummary(renderer.wardrobe, profile, t.key)}</span>
+          </button>
+        ))}
     </div>
   );
 }
