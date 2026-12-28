@@ -944,6 +944,21 @@
     'foot foot foot';
   gap: 12px;
 }
+/* Characteristics page: the roster and the character's sheet, no preview */
+.chv-panel-traits {
+  grid-template-columns: var(--roster-w, 224px) minmax(0, 1fr);
+  grid-template-areas:
+    'head head'
+    'roster wardrobe'
+    'foot foot';
+}
+.chv-pages {
+  display: flex;
+  gap: 8px;
+}
+.chv-pages [aria-selected='true'] {
+  border-color: var(--color-accent-bright);
+}
 .chv-head {
   grid-area: head;
   display: flex;

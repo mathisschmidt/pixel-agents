@@ -39,6 +39,7 @@ import {
   StudioContext,
   type StudioTab,
 } from './studio.js';
+import { ViewButton } from './ViewButton.js';
 import { Wardrobe } from './Wardrobe.js';
 
 interface CharactersViewProps {
@@ -304,8 +305,30 @@ export function CharactersView({ phone, initialTab = 'body', onClose }: Characte
           ) : (
             <>
               <div className="chv-backdrop bg-black/50" onClick={requestClose} />
-              <div className="chv-panel" ref={desk.panel}>
+              <div
+                className={tab === 'traits' ? 'chv-panel chv-panel-traits' : 'chv-panel'}
+                ref={desk.panel}
+              >
                 <header className="chv-head">
+                  <div className="chv-pages" role="tablist" aria-label="Page">
+                    <ViewButton
+                      role="tab"
+                      aria-selected={tab === 'traits'}
+                      onClick={() => {
+                        closeEditor();
+                        setTab('traits');
+                      }}
+                    >
+                      Characteristics
+                    </ViewButton>
+                    <ViewButton
+                      role="tab"
+                      aria-selected={tab !== 'traits'}
+                      onClick={() => tab === 'traits' && setTab('body')}
+                    >
+                      Appearance
+                    </ViewButton>
+                  </div>
                   <div className="chv-hist" role="group" aria-label="History">
                     <HistoryButtons />
                   </div>
@@ -320,7 +343,7 @@ export function CharactersView({ phone, initialTab = 'body', onClose }: Characte
                   </Button>
                 </header>
                 <RosterPane />
-                <Stage scales={scales} ref={desk.stage} />
+                {tab !== 'traits' && <Stage scales={scales} ref={desk.stage} />}
                 <Wardrobe />
                 <footer className="chv-foot">
                   <SaveButton />
