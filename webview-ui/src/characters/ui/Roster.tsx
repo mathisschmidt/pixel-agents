@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { directoryOf } from '../../../../core/src/characterDirectories.js';
+import type { CharacterProfile } from '../../../../core/src/characterProfiles.js';
 import { PixelIcon } from '../../components/ui/PixelIcon.js';
 import { castStore } from '../castStore.js';
 import { directoryLabel, useOfficeCast } from '../launchCheck.js';
@@ -66,31 +67,58 @@ export function HistoryButtons() {
   );
 }
 
+/** The cast's indices grouped by Directory: Global first, then each Directory in the order its
+ *  characters appear (an unlisted Directory is its path). */
+function groupByDirectory(
+  profiles: readonly CharacterProfile[],
+  directories: readonly { name: string; path: string }[],
+): { label: string; indices: number[] }[] {
+  const groups = new Map<string, { label: string; indices: number[] }>();
+  profiles.forEach((p, i) => {
+    const key = directoryOf(p)?.replace(/[\\/]+$/, '') ?? '';
+    const group = groups.get(key) ?? { label: directoryLabel(p, directories), indices: [] };
+    group.indices.push(i);
+    groups.set(key, group);
+  });
+  return [...groups].sort(([a], [b]) => Number(a !== '') - Number(b !== '')).map(([, g]) => g);
+}
+
 export function RosterPane() {
   const { renderer, cast, dpr, setTab } = useStudio();
   const { directories } = useOfficeCast();
   const actions = useCastActions();
+  const groups = groupByDirectory(cast.profiles, directories);
   return (
     <section className="chv-box chv-roster" aria-label="Roster">
       <h2>Roster</h2>
-      <div className="chv-rail">
-        {cast.profiles.map((p, i) => (
-          <button
-            key={i}
-            type="button"
-            className="chv-card chv-card-pick"
-            aria-current={i === cast.current}
-            aria-label={`Edit ${p.name || `char_${i}`}`}
-            title={`${p.name || `char_${i}`} · ${directoryLabel(p, directories)}`}
-            onClick={() => castStore.select(i)}
-            onDoubleClick={() => setTab('traits')}
-          >
-            <SpriteCanvas sheet={renderer.sheet(p)} view={FRONT} scale={2} dpr={dpr} />
-            <span className="chv-card-name">{p.name || `char_${i}`}</span>
-            {directoryOf(p) !== undefined && (
-              <span className="chv-card-dir">{directoryLabel(p, directories)}</span>
-            )}
-          </button>
+      <div className="chv-groups">
+        {groups.map((group) => (
+          <section key={group.label} className="chv-group" aria-label={group.label}>
+            <h3 className="chv-group-head">
+              {group.label} <span>{group.indices.length}</span>
+            </h3>
+            <div className="chv-rail">
+              {group.indices.map((i) => {
+                const p = cast.profiles[i];
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    className="chv-card chv-card-pick"
+                    aria-current={i === cast.current}
+                    aria-label={`Edit ${p.name || `char_${i}`}`}
+                    title={`${p.name || `char_${i}`} · ${directoryLabel(p, directories)}`}
+                    onClick={() => castStore.select(i)}
+                    onDoubleClick={() => setTab('traits')}
+                  >
+                    <SpriteCanvas sheet={renderer.sheet(p)} view={FRONT} scale={2} dpr={dpr} />
+                    <span className="chv-card-name">{p.name || `char_${i}`}</span>
+                    {p.multiSession && <span className="chv-card-dir">multi-session</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         ))}
         <button type="button" className="chv-card chv-card-add" onClick={actions.add}>
           + New character
