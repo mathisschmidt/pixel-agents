@@ -300,11 +300,11 @@ export function Stage({ scales, ref }: { scales: StageScales; ref?: React.Ref<HT
 
 /** The still portrait of the character, as a selection screen shows it: the Characteristics
  *  page's picture. The animated preview and the export sheet belong to Appearance. */
-export function Portrait() {
+export function Portrait({ width }: { width?: number }) {
   const { renderer, profile, cast, dpr } = useStudio();
   const view: SpriteView = { kind: 'frame', facing: 'down', frame: 0 };
   return (
-    <section className="chv-box chv-stage chv-portrait" aria-label="Portrait">
+    <section className="chv-box chv-stage chv-portrait" aria-label="Portrait" style={{ width }}>
       <SpriteCanvas
         sheet={renderer.sheet(profile)}
         view={view}

@@ -280,6 +280,12 @@ export function CharactersView({ phone, initialTab = 'traits', onClose }: Charac
   }, []);
 
   const desk = useDeskScales(rootBox, phone, dpr, !!studio);
+  // The portrait takes the width the preview column had, so the panes don't shift between tabs.
+  const [stageWidth, setStageWidth] = useState<number | undefined>();
+  useLayoutEffect(() => {
+    const w = desk.stage.current?.offsetWidth;
+    if (w) setStageWidth(w);
+  }, [desk.stage, desk.scales.hero, desk.scales.sheet, tab, rootBox]);
   const scales: StageScales = phone
     ? { hero: CHARACTERS_PHONE_SCALES.hero, turn: CHARACTERS_PHONE_SCALES.turn, sheet: null }
     : desk.scales;
@@ -320,7 +326,11 @@ export function CharactersView({ phone, initialTab = 'traits', onClose }: Charac
                   </Button>
                 </header>
                 <RosterPane />
-                {tab === 'traits' ? <Portrait /> : <Stage scales={scales} ref={desk.stage} />}
+                {tab === 'traits' ? (
+                  <Portrait width={stageWidth} />
+                ) : (
+                  <Stage scales={scales} ref={desk.stage} />
+                )}
                 <Wardrobe />
                 <footer className="chv-foot">
                   <SaveButton />
